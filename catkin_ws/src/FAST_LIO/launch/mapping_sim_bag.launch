@@ -1,5 +1,6 @@
 <launch>
     <arg name="degen_enable" default="true" />
+    <arg name="wheel_enable" default="false" />
     <arg name="kf_save" default="false" />
     <arg name="kf_dir" default="/workspace/maps/gazebo_corridor" />
     <arg name="pcd_save" default="true" />
@@ -15,6 +16,7 @@
     <param name="pcd_save/interval" type="int" value="-1" />
 
     <param name="degeneracy/enable" type="bool" value="$(arg degen_enable)" />
+    <param name="degeneracy/use_wheel_odom" type="bool" value="$(arg wheel_enable)" />
     <param name="degeneracy/trans_eig_low" type="double" value="30.0" />
     <param name="degeneracy/trans_eig_high" type="double" value="55.0" />
     <param name="degeneracy/trans_ratio_low" type="double" value="0.05" />

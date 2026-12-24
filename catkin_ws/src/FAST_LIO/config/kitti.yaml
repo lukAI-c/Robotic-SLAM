@@ -1,0 +1,62 @@
+common:
+  imu_topic: /imu/data
+  lid_topic: /velodyne_points
+  time_offset_lidar_to_imu: 0.0
+  time_sync_en: false
+cube_side_length: 1000.0
+degeneracy:
+  enable: true
+  rot_eig_high: 200.0
+  rot_eig_low: 50.0
+  skip_map_update_on_severe: true
+  trans_eig_high: 55.0
+  trans_eig_low: 30.0
+  trans_ratio_high: 0.12
+  trans_ratio_low: 0.05
+feature_extract_enable: false
+filter_size_map: 0.5
+filter_size_surf: 0.5
+keyframe_save:
+  angle_thresh: 0.26
+  dist_thresh: 2.0
+  enable: false
+  map_voxel_size: 0.15
+mapping:
+  acc_cov: 0.1
+  b_acc_cov: 0.0001
+  b_gyr_cov: 0.0001
+  det_range: 45.0
+  extrinsic_R:
+  - 0.9999976424588433
+  - -0.0007854027263768713
+  - 0.0020244059159814447
+  - 0.0007553070846867216
+  - 0.9998898251620413
+  - 0.014824542105246453
+  - -0.0020358261131744383
+  - -0.01482297810764769
+  - 0.9998880611008699
+  extrinsic_T:
+  - 0.8105439377631601
+  - -0.3070543655755251
+  - 0.8027240264721319
+  extrinsic_est_en: false
+  fov_degree: 180
+  gyr_cov: 0.1
+max_iteration: 3
+pcd_save:
+  interval: -1
+  pcd_save_en: false
+point_filter_num: 1
+preprocess:
+  blind: 0.6
+  disable_fake_deskew: false
+  lidar_type: 2
+  scan_line: 64
+  scan_rate: 10
+  timestamp_unit: 0
+publish:
+  dense_publish_en: true
+  path_en: false
+  scan_bodyframe_pub_en: true
+  scan_publish_en: false

@@ -32,6 +32,7 @@
 // CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
+#include "corridor.hpp"
 #include <omp.h>
 #include <mutex>
 #include <math.h>
@@ -103,6 +104,7 @@ void wheel_odom_cbk(const nav_msgs::Odometry::ConstPtr &msg)
     std::lock_guard<std::mutex> lk(mtx_wheel);
     wheel_vx = msg->twist.twist.linear.x;
     last_wheel_time = msg->header.stamp.toSec();
+    lab::wheel_sample(last_wheel_time,wheel_vx);
 }
 Eigen::Vector3d latest_trans_eigs = Eigen::Vector3d::Zero();
 Eigen::Vector3d latest_rot_eigs = Eigen::Vector3d::Zero();
@@ -124,7 +126,7 @@ ofstream kf_pose_out;
 PointCloudXYZI::Ptr prior_map_accum(new PointCloudXYZI());
 /**************************/
 
-float res_last[100000] = {0.0};
+std::vector<float> res_last;
 float DET_RANGE = 300.0f;
 const float MOV_THRESHOLD = 1.5f;
 double time_diff_lidar_to_imu = 0.0;
@@ -142,7 +144,7 @@ double filter_size_corner_min = 0, filter_size_surf_min = 0, filter_size_map_min
 double cube_len = 0, HALF_FOV_COS = 0, FOV_DEG = 0, total_distance = 0, lidar_end_time = 0, first_lidar_time = 0.0;
 int    effct_feat_num = 0, time_log_counter = 0, scan_count = 0, publish_count = 0;
 int    iterCount = 0, feats_down_size = 0, NUM_MAX_ITERATIONS = 0, laserCloudValidNum = 0, pcd_save_interval = -1, pcd_index = 0;
-bool   point_selected_surf[100000] = {0};
+std::vector<unsigned char> point_selected_surf;
 bool   lidar_pushed, flg_first_scan = true, flg_exit = false, flg_EKF_inited;
 bool   scan_pub_en = false, dense_pub_en = false, scan_body_pub_en = false;
 int lidar_type;
@@ -302,6 +304,7 @@ void lasermap_fov_segment()
         if (dist_to_map_edge[i][0] <= MOV_THRESHOLD * DET_RANGE || dist_to_map_edge[i][1] <= MOV_THRESHOLD * DET_RANGE) need_move = true;
     }
     if (!need_move) return;
+    lab::shift++;
     BoxPointType New_LocalMap_Points, tmp_boxpoints;
     New_LocalMap_Points = LocalMap_Points;
     float mov_dist = max((cube_len - 2.0 * MOV_THRESHOLD * DET_RANGE) * 0.5 * 0.9, double(DET_RANGE * (MOV_THRESHOLD -1)));
@@ -340,6 +343,7 @@ void standard_pcl_cbk(const sensor_msgs::PointCloud2::ConstPtr &msg)
 
     PointCloudXYZI::Ptr  ptr(new PointCloudXYZI());
     p_pre->process(msg, ptr);
+    lab::preprocess=omp_get_wtime()-preprocess_start_time;
     lidar_buffer.push_back(ptr);
     time_buffer.push_back(msg->header.stamp.toSec());
     last_timestamp_lidar = msg->header.stamp.toSec();
@@ -468,6 +472,7 @@ bool sync_packages(MeasureGroup &meas)
         imu_buffer.pop_front();
     }
 
+    meas.right.reset(); if((lab::pmethod || lab::r_any) && !imu_buffer.empty())meas.right=imu_buffer.front();
     lidar_buffer.pop_front();
     time_buffer.pop_front();
     lidar_pushed = false;
@@ -643,19 +648,12 @@ void publish_odometry(const ros::Publisher & pubOdomAftMapped)
     odomAftMapped.child_frame_id = "body";
     odomAftMapped.header.stamp = ros::Time().fromSec(lidar_end_time);// ros::Time().fromSec(lidar_end_time);
     set_posestamp(odomAftMapped.pose);
-    pubOdomAftMapped.publish(odomAftMapped);
     auto P = kf.get_P();
     for (int i = 0; i < 6; i ++)
     {
-        int k = i < 3 ? i + 3 : i - 3;
-        odomAftMapped.pose.covariance[i*6 + 0] = P(k, 3);
-        odomAftMapped.pose.covariance[i*6 + 1] = P(k, 4);
-        odomAftMapped.pose.covariance[i*6 + 2] = P(k, 5);
-        odomAftMapped.pose.covariance[i*6 + 3] = P(k, 0);
-        odomAftMapped.pose.covariance[i*6 + 4] = P(k, 1);
-        odomAftMapped.pose.covariance[i*6 + 5] = P(k, 2);
+        for(int j=0;j<6;++j) odomAftMapped.pose.covariance[i*6+j]=P(i,j);
     }
-
+    pubOdomAftMapped.publish(odomAftMapped);
     static tf::TransformBroadcaster br;
     tf::Transform                   transform;
     tf::Quaternion                  q;
@@ -686,11 +684,16 @@ void publish_path(const ros::Publisher pubPath)
     }
 }
 
+#include "structure.hpp"
+#include "tracker.hpp"
+#include "fuse.hpp"
+#include "tight.hpp"
+#include "joint.hpp"
 void h_share_model(state_ikfom &s, esekfom::dyn_share_datastruct<double> &ekfom_data)
 {
     double match_start = omp_get_wtime();
-    laserCloudOri->clear(); 
-    corr_normvect->clear(); 
+    laserCloudOri->resize(feats_down_size); 
+    corr_normvect->resize(feats_down_size); 
     total_residual = 0.0; 
 
     /** closest surface search and residual computation **/
@@ -726,7 +729,8 @@ void h_share_model(state_ikfom &s, esekfom::dyn_share_datastruct<double> &ekfom_
 
         VF(4) pabcd;
         point_selected_surf[i] = false;
-        if (esti_plane(pabcd, points_near, 0.1f))
+        double precisionWeight=1.;
+        if (lab::tls && lab::geometric() ? lab::Joint::plane_model(pabcd,points_near,p_global,precisionWeight) : lab::geometric() && lab::local_fit ? lab::local_plane(pabcd, points_near) : esti_plane(pabcd, points_near, 0.1f))
         {
             float pd2 = pabcd(0) * point_world.x + pabcd(1) * point_world.y + pabcd(2) * point_world.z + pabcd(3);
             float s = 1 - 0.9 * fabs(pd2) / sqrt(p_body.norm());
@@ -738,7 +742,28 @@ void h_share_model(state_ikfom &s, esekfom::dyn_share_datastruct<double> &ekfom_
                 normvec->points[i].y = pabcd(1);
                 normvec->points[i].z = pabcd(2);
                 normvec->points[i].intensity = pd2;
+                normvec->points[i].normal_x = lab::tls ? precisionWeight : lab::precision_factor(pabcd,points_near);
                 res_last[i] = abs(pd2);
+                if(lab::geometric() && lab::mode=="P6"){
+                  double energy=0;
+                  for(const auto &v:points_near){
+                    double r=pabcd(0)*v.x+pabcd(1)*v.y+pabcd(2)*v.z+pabcd(3);
+                    energy+=r*r;
+                  }
+                  normvec->points[i].normal_x=1./sqrt(1.+energy/(points_near.size()*.0016));
+                }
+            }
+        } else if(lab::geometric() && lab::hybrid){
+            // Only fallback for failed fitting, never for rejected moving planes.
+            const auto&q=points_near.front();
+            V3D delta=p_global-V3D(q.x,q.y,q.z);double r=delta.norm();
+            const double radius=.6*filter_size_map_min;
+            if(r>1.e-5&&r<radius){
+                delta/=r;
+                point_selected_surf[i]=true;
+                auto &v=normvec->points[i];
+                v.x=delta.x();v.y=delta.y();v.z=delta.z();v.intensity=r;
+                v.normal_x=-.38*(1.-r*r/(radius*radius));res_last[i]=r;
             }
         }
     }
@@ -747,7 +772,7 @@ void h_share_model(state_ikfom &s, esekfom::dyn_share_datastruct<double> &ekfom_
 
     for (int i = 0; i < feats_down_size; i++)
     {
-        if (point_selected_surf[i])
+        if (point_selected_surf[i] && !lab::plane.used(feats_down_body->points[i]))
         {
             laserCloudOri->points[effct_feat_num] = feats_down_body->points[i];
             corr_normvect->points[effct_feat_num] = normvec->points[i];
@@ -759,6 +784,8 @@ void h_share_model(state_ikfom &s, esekfom::dyn_share_datastruct<double> &ekfom_
     if (effct_feat_num < 1)
     {
         ekfom_data.valid = false;
+        lab::current_ratio=1.; latest_min_weight_t=1.;latest_D_t=Eigen::Matrix3d::Identity();
+        latest_is_degenerate=false;lab::tracker.gap_reset();
         ROS_WARN("No Effective Points! \n");
         return;
     }
@@ -800,8 +827,26 @@ void h_share_model(state_ikfom &s, esekfom::dyn_share_datastruct<double> &ekfom_
 
         /*** Measuremnt: distance to the closest surface/corner ***/
         ekfom_data.h(i) = -norm_p.intensity;
+        if(lab::geometric() && (lab::tls || (lab::pmethod && (norm_p.normal_x<0 || lab::mode=="P6")))){
+            const double w=std::abs(norm_p.normal_x);
+            ekfom_data.h_x.row(i)*=w;ekfom_data.h(i)*=w;
+        }
+        if(lab::geometric() && !lab::plain){
+            // IRLS: whiten each residual and its complete tangent row jointly.
+            const double sigma=lab::mode=="F4"?.04:lab::mode=="F5"?.15:.08;
+            const double u=ekfom_data.h(i)/sigma;
+            double inflation=0;
+            if(lab::precision && lab::mode!="F10" && lab::mode!="F11"){
+                inflation=norm_p.normal_x;
+                if(lab::mode=="F7" || lab::mode=="F9")
+                    inflation+=.004*A.squaredNorm();
+            }
+            const double weight=1./sqrt(1.+inflation+u*u);
+            ekfom_data.h_x.row(i)*=weight;ekfom_data.h(i)*=weight;
+        }
     }
 
+    lab::balance(*corr_normvect,ekfom_data,effct_feat_num);
     /*** Degeneracy Detection & Subspace Projection ***/
     {
         Eigen::MatrixXd J_t = ekfom_data.h_x.block(0, 0, effct_feat_num, 3);
@@ -809,6 +854,41 @@ void h_share_model(state_ikfom &s, esekfom::dyn_share_datastruct<double> &ekfom_
         Eigen::Matrix3d H_tt = J_t.transpose() * J_t;
         Eigen::Matrix3d H_rr = J_r.transpose() * J_r;
 
+        if(lab::unified) lab::joint.geometry(H_tt,H_rr,J_t.transpose()*J_r,s.rot.toRotationMatrix());
+        if (lab::r_any && lab::geometric() && effct_feat_num > 0) {
+            Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> es_sat(H_tt);
+            if (es_sat.info() == Eigen::Success) {
+                Eigen::Vector3d l = es_sat.eigenvalues().cwiseMax(1e-6);
+                Eigen::Matrix3d V = es_sat.eigenvectors();
+                Eigen::Vector3d leff = l;
+                if (lab::mode == "R1") {
+                    leff(2) = l(1);
+                } else if (lab::mode == "R2") {
+                    const double sat = l(2) / std::sqrt(1.0 + std::pow(l(2) / 120.0, 2));
+                    leff(2) = std::min(l(2), std::max(0.75 * l(1), sat));
+                } else if (lab::mode == "R3") {
+                    const double d = std::max(0.0, l(2) - l(1));
+                    leff(2) = l(1) + d / std::sqrt(1.0 + std::pow(d / 80.0, 2));
+                }
+                if (leff(2) < l(2) - 1e-6) {
+                    for (int i = 0; i < effct_feat_num; ++i) {
+                        Eigen::Vector3d jt = ekfom_data.h_x.block<1, 3>(i, 0).transpose();
+                        double n2 = jt.squaredNorm();
+                        if (n2 < 1e-12) continue;
+                        Eigen::Vector3d c = V.transpose() * (jt / std::sqrt(n2));
+                        Eigen::Vector3d c2 = c.array().square();
+                        double num = c2.dot(leff);
+                        double den = c2.dot(l);
+                        if (den > 1e-12) {
+                            double w = std::sqrt(std::max(0.05, std::min(1.0, num / den)));
+                            ekfom_data.h_x.row(i) *= w;
+                            ekfom_data.h(i) *= w;
+                        }
+                    }
+                }
+            }
+        }
+        if(lab::schur) H_tt=lab::marginal(J_t,J_r,H_tt,H_rr);
         Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> eig_t(H_tt);
         Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> eig_r(H_rr);
 
@@ -834,12 +914,21 @@ void h_share_model(state_ikfom &s, esekfom::dyn_share_datastruct<double> &ekfom_
             w_t(k) = wt * wt;
             w_r(k) = compute_axis_weight(latest_rot_eigs(k), degen_rot_eig_low, degen_rot_eig_high);
         }
+        lab::current_ratio=latest_trans_eigs(0)/lam_max_t;
+        if(lab::schur){
+            double q=(latest_trans_eigs(0)/lam_max_t-lab::weak)/.10;
+            q=std::min(1.,std::max(0.,q));
+            w_t(0)=q*q*(3-2*q);
+            w_t(1)=w_t(2)=1;
+        }
         latest_min_weight_t = w_t(0);
         latest_min_weight_r = w_r(0);
         latest_is_degenerate = (latest_min_weight_t < 0.99 || latest_min_weight_r < 0.99);
         latest_D_t = V_t * w_t.asDiagonal() * V_t.transpose();
 
-        if (degen_enable)
+        if(lab::schur){
+            lab::robust(ekfom_data.h_x,ekfom_data.h,latest_degen_dir,latest_min_weight_t);
+        } else if (degen_enable && !lab::geometric())
         {
             Eigen::Matrix3d D_r = V_r * w_r.asDiagonal() * V_r.transpose();
             ekfom_data.h_x.block(0, 0, effct_feat_num, 3) = J_t * latest_D_t;
@@ -847,12 +936,15 @@ void h_share_model(state_ikfom &s, esekfom::dyn_share_datastruct<double> &ekfom_
         }
     }
 
+    lab::plane.append(s,ekfom_data,effct_feat_num);
+    lab::axes.append(s,ekfom_data);
+    if(lab::range_rows)lab::tracker.append(s,ekfom_data);
     solve_time += omp_get_wtime() - solve_start_;
 }
 
 int main(int argc, char** argv)
 {
-    ros::init(argc, argv, "laserMapping");
+    ros::init(argc, argv, "laserMapping",ros::init_options::AnonymousName);
     ros::NodeHandle nh;
 
     nh.param<bool>("publish/path_en",path_en, true);
@@ -921,12 +1013,8 @@ int main(int argc, char** argv)
 
     _featsArray.reset(new PointCloudXYZI());
 
-    memset(point_selected_surf, true, sizeof(point_selected_surf));
-    memset(res_last, -1000.0f, sizeof(res_last));
     downSizeFilterSurf.setLeafSize(filter_size_surf_min, filter_size_surf_min, filter_size_surf_min);
     downSizeFilterMap.setLeafSize(filter_size_map_min, filter_size_map_min, filter_size_map_min);
-    memset(point_selected_surf, true, sizeof(point_selected_surf));
-    memset(res_last, -1000.0f, sizeof(res_last));
 
     Lidar_T_wrt_IMU<<VEC_FROM_ARRAY(extrinT);
     Lidar_R_wrt_IMU<<MAT_FROM_ARRAY(extrinR);
@@ -935,6 +1023,15 @@ int main(int argc, char** argv)
     p_imu->set_acc_cov(V3D(acc_cov, acc_cov, acc_cov));
     p_imu->set_gyr_bias_cov(V3D(b_gyr_cov, b_gyr_cov, b_gyr_cov));
     p_imu->set_acc_bias_cov(V3D(b_acc_cov, b_acc_cov, b_acc_cov));
+    cube_len=lab::opt("LIO_MAP",cube_len);
+    degen_use_wheel_odom=lab::old_wheel;
+    if(lab::offline){path_en=scan_pub_en=scan_body_pub_en=pcd_save_en=false;}
+    if(getenv("LIO_KF")){kf_save_en=true;kf_save_dir=lab::field("LIO_KF");}
+    std::string prefix=lab::field("LIO_OUT","/tmp/fastlio_result");
+    std::ofstream traj(prefix+".tum"),diag(prefix+".csv");
+    if(!traj||!diag)return 3;
+    traj<<std::fixed<<std::setprecision(9);
+    diag<<"time,ms,pre_ms,weight,lambda1,points,plane,confidence,alpha,age,ema_x,speed,wheel,scale,shifts,pitch,z,grav_x,ratio,raw_speed,accel,omega,wall,stable,nx,ny,cx,cy,geo_speed,fit_rms,plateau,mem,grid_uses,bias_ax,weak_secs,cross_delta,exposure,cross_hits,flow_hits,flow_v\n";
     p_imu->lidar_type = lidar_type;
     double epsi[23] = {0.001};
     fill(epsi, epsi+23, 0.001);
@@ -942,13 +1039,13 @@ int main(int argc, char** argv)
 
     /*** debug record ***/
     FILE *fp;
-    string pos_log_dir = root_dir + "/Log/pos_log.txt";
+    string pos_log_dir = "/dev/null";
     fp = fopen(pos_log_dir.c_str(),"w");
 
     ofstream fout_pre, fout_out, fout_dbg;
-    fout_pre.open(DEBUG_FILE_DIR("mat_pre.txt"),ios::out);
-    fout_out.open(DEBUG_FILE_DIR("mat_out.txt"),ios::out);
-    fout_dbg.open(DEBUG_FILE_DIR("dbg.txt"),ios::out);
+    fout_pre.open("/dev/null",ios::out);
+    fout_out.open("/dev/null",ios::out);
+    fout_dbg.open("/dev/null",ios::out);
     if (fout_pre && fout_out)
         cout << "~~~~"<<ROOT_DIR<<" file opened" << endl;
     else
@@ -997,8 +1094,13 @@ int main(int argc, char** argv)
     while (status)
     {
         if (flg_exit) break;
-        ros::spinOnce();
-        if(sync_packages(Measures)) 
+        if (!lab::offline) ros::spinOnce();
+        bool ready=sync_packages(Measures);
+        if(lab::offline){
+            while(!ready && feed_sensor(lab::bag.c_str(),lab::wheel||lab::old_wheel))ready=sync_packages(Measures);
+            if(!ready)break;
+        }
+        if(ready) 
         {
             if (flg_first_scan)
             {
@@ -1016,8 +1118,10 @@ int main(int argc, char** argv)
             solve_const_H_time = 0;
             svd_time   = 0;
             t0 = omp_get_wtime();
-
+            lab::adaptive_prior(std::min(.25,std::max(.01,lidar_end_time-last_scan_time_degen)));
             p_imu->Process(Measures, kf, feats_undistort);
+            if(lab::tight && (lab::branch==3 || lab::branch==4 || lab::branch==5) && !lab::plane.ok)
+                lab::constraint.calibrate(*feats_undistort);
             state_point = kf.get_x();
             pos_lid = state_point.pos + state_point.rot * state_point.offset_T_L_I;
 
@@ -1033,6 +1137,19 @@ int main(int argc, char** argv)
             lasermap_fov_segment();
 
             /*** downsample the feature points in a scan ***/
+            if(lab::mode=="P4" || lab::mode=="P7"){
+                // Median range controls near-field detail. The shared yaml leaf
+                // sizes remain upper bounds. Hold map resolution fixed after init.
+                std::vector<float> r;
+                for(size_t i=0;i<feats_undistort->size();i+=8){
+                   const auto&p=feats_undistort->points[i];r.push_back(p.x*p.x+p.y*p.y+p.z*p.z);
+                }
+                auto mid=r.begin()+r.size()/2;std::nth_element(r.begin(),mid,r.end());
+                double f=std::max(.48,std::min(1.,sqrt(*mid)/16.));
+                float leaf=filter_size_surf_min*(lab::plane.ok?1.:f);
+                if(lab::mode=="P4")downSizeFilterSurf.setLeafSize(leaf,leaf,leaf);
+                if(lab::mode=="P7" && ikdtree.Root_Node==nullptr)filter_size_map_min*=f;
+            }
             downSizeFilterSurf.setInputCloud(feats_undistort);
             downSizeFilterSurf.filter(*feats_down_body);
             t1 = omp_get_wtime();
@@ -1064,6 +1181,8 @@ int main(int argc, char** argv)
                 continue;
             }
             
+            res_last.resize(feats_down_size);
+            point_selected_surf.assign(feats_down_size,1);
             normvec->resize(feats_down_size);
             feats_down_world->resize(feats_down_size);
 
@@ -1092,6 +1211,10 @@ int main(int argc, char** argv)
             dt_scan = std::max(0.02, std::min(0.3, dt_scan));
             last_scan_time_degen = lidar_end_time;
 
+            lab::plane.fit(*feats_undistort,state_point);
+            lab::axes.monitor(Measures);
+            lab::axes.fit(*feats_undistort,state_point);
+            if(lab::range_rows) lab::tracker.observe(*feats_undistort,lidar_end_time,dt_scan);
             state_ikfom x_pred = kf.get_x();
             double solve_H_time = 0;
             kf.update_iterated_dyn_share_modified(LASER_POINT_COV, solve_H_time);
@@ -1113,7 +1236,8 @@ int main(int argc, char** argv)
                 ema_acc_res_body = 0.85 * ema_acc_res_body + 0.15 * acc_res_body;
             }
 
-            if (degen_enable && latest_min_weight_t < 0.99)
+            lab::get_alpha(latest_min_weight_t,R_wb,dt_scan);
+            if (!lab::geometric() && !lab::schur && degen_enable && latest_min_weight_t < 0.99)
             {
                 Eigen::Matrix3d P_degen = Eigen::Matrix3d::Identity() - latest_D_t;
                 Eigen::Vector3d dp = to_v3d(state_point.pos) - to_v3d(x_pred.pos);
@@ -1134,6 +1258,7 @@ int main(int argc, char** argv)
                 Eigen::Vector3d p_new, v_new;
                 if (wheel_fresh)
                 {
+                    ROS_INFO_THROTTLE(5.0, "WHEEL_FUSION_APPLIED vx=%.3f", cur_w_vx);
                     Eigen::Vector3d v_world_wheel = R_wb * Eigen::Vector3d(cur_w_vx, 0.0, 0.0);
                     v_new = P_degen * v_world_wheel + latest_D_t * to_v3d(state_point.vel);
                     p_new = prev_pos_world + P_degen * (0.5 * (prev_vel_world + v_world_wheel) * dt_scan)
@@ -1141,13 +1266,16 @@ int main(int argc, char** argv)
                 }
                 else
                 {
-                    Eigen::Vector3d comp_a = P_degen * (R_wb * ema_acc_res_body);
+                    Eigen::Vector3d comp_a = lab::alpha * P_degen * (R_wb * ema_acc_res_body);
                     p_new = to_v3d(x_pred.pos) + 0.5 * comp_a * dt_scan * dt_scan + latest_D_t * dp;
                     v_new = to_v3d(x_pred.vel) + comp_a * dt_scan + latest_D_t * dv;
                 }
 
                 for (int k = 0; k < 3; k++)
                 {
+                    // Keep both Kalman posterior components where a validated
+                    // structural range observation supplied axial information.
+                    if(k<2 && lab::tracker.wallrow(k)) continue;
                     state_point.pos(k) = p_new(k);
                     state_point.vel(k) = v_new(k);
                 }
@@ -1158,6 +1286,11 @@ int main(int argc, char** argv)
                 }
                 kf.change_x(state_point);
             }
+            if(lab::plus&&!lab::range_rows) lab::tracker.observe(*feats_undistort,lidar_end_time,dt_scan);
+            lab::correct_speed(lidar_end_time,dt_scan,Measures);
+            if(lab::tight) lab::constraint.step(lidar_end_time,Measures,p_imu->measured_scale(),effct_feat_num);
+            lab::tracker.finish(lidar_end_time,dt_scan);
+            if(lab::unified)lab::joint.step(lidar_end_time,Measures,*feats_undistort,effct_feat_num);
             prev_pos_world = to_v3d(state_point.pos);
             prev_vel_world = to_v3d(state_point.vel);
             has_prev_degen_state = true;
@@ -1171,6 +1304,7 @@ int main(int argc, char** argv)
             double t_update_end = omp_get_wtime();
 
             /******* Publish odometry *******/
+            if(!lab::offline){
             publish_odometry(pubOdomAftMapped);
 
             /******* Publish degeneracy diagnostics *******/
@@ -1209,10 +1343,19 @@ int main(int argc, char** argv)
                 mk.color.b = 0.1;
                 pubDegenMarker.publish(mk);
             }
+            }
 
             /*** add the feature points to map kdtree ***/
             t3 = omp_get_wtime();
-            if (degen_enable && degen_skip_map_update_on_severe && latest_min_weight_t < degen_severe_thresh)
+            static Eigen::Vector3d previous_insert=Eigen::Vector3d::Zero();
+            static double last_insert=-1.;
+            bool have_support=effct_feat_num>200 && !lab::plane.ok;
+            if((lab::mode=="F10" || lab::mode=="F11") && have_support
+                && (previous_insert-Eigen::Vector3d(state_point.pos)).norm()<(lab::mode=="F10"?.28:.65)
+                && lidar_end_time-last_insert<.8) {
+                // Keep the most recent keyframe as the reference over short steps.
+            }
+            else if (!lab::geometric() && degen_enable && degen_skip_map_update_on_severe && latest_min_weight_t < degen_severe_thresh)
             {
                 degen_map_skip_counter++;
                 if (degen_map_skip_counter % 5 == 0)
@@ -1223,9 +1366,12 @@ int main(int argc, char** argv)
             else
             {
                 degen_map_skip_counter = 0;
+                last_insert=lidar_end_time;previous_insert=state_point.pos;
                 map_incremental();
             }
             t5 = omp_get_wtime();
+            traj<<lidar_end_time<<" "<<state_point.pos.transpose()<<" "<<geoQuat.x<<" "<<geoQuat.y<<" "<<geoQuat.z<<" "<<geoQuat.w<<"\n";
+            diag<<std::setprecision(9)<<lidar_end_time<<","<<1000*(t5-t0+lab::preprocess)<<","<<1000*lab::preprocess<<","<<latest_min_weight_t<<","<<latest_trans_eigs(0)<<","<<effct_feat_num<<","<<lab::plane.ok<<","<<lab::plane.confidence<<","<<lab::alpha<<","<<lab::age<<","<<ema_acc_res_body.x()<<","<<(state_point.rot.inverse()*state_point.vel).x()<<","<<lab::fused<<","<<lab::scale<<","<<lab::shift<<","<<euler_cur(1)<<","<<state_point.pos(2)<<","<<state_point.grav[0]<<","<<lab::current_ratio<<","<<lab::raw_speed<<","<<lab::accel<<","<<lab::omega<<","<<lab::axes.support<<","<<lab::axes.stable<<lab::tracker.fields()<<"\n";
 
             /******* Keyframe & Prior Map Export *******/
             if (kf_save_en && !kf_save_dir.empty() && feats_undistort->size() > 0)
@@ -1319,7 +1465,7 @@ int main(int argc, char** argv)
         }
 
         status = ros::ok();
-        rate.sleep();
+        if (!lab::offline) rate.sleep();
     }
 
     /**************** save map ****************/

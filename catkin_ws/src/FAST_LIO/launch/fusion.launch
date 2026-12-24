@@ -1,0 +1,16 @@
+<launch>
+  <!-- Public defaults are for LiDAR + IMU. To fuse encoder data use mode:=W10 -->
+  <arg name="mode" default="F1"/>
+  <arg name="config" default="$(find fast_lio)/config/corridor.yaml"/>
+  <arg name="floor" default="-0.3977"/>
+  <arg name="output" default="/tmp/fastlio_corridor"/>
+  <arg name="wheel_topic" default="/wheel_odom"/>
+  <rosparam command="load" file="$(arg config)"/>
+  <node pkg="fast_lio" type="fastlio_mapping" name="corridor_mapping" output="screen">
+    <env name="LIO_MODE" value="$(arg mode)"/>
+    <env name="LIO_OUT" value="$(arg output)"/>
+    <env name="LIO_FLOOR_Z" value="$(arg floor)"/>
+    <env name="OMP_THREAD_LIMIT" value="1"/>
+    <remap from="/wheel_odom" to="$(arg wheel_topic)"/>
+  </node>
+</launch>

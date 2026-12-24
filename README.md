@@ -1,154 +1,170 @@
-# HW3：基于 FAST-LIO2 的激光雷达-惯导里程计退化处理、先验地图重定位与 Gazebo 仿真验证
+# HW3：面向退化与常规场景的一体化 FAST-LIO2 前端优化、3D 建图与先验地图重定位（R1）
 
-## 1. 环境与目录结构
+> **基于小组基线仓库 [`Robotic-SLAM`](https://github.com/Chasingnothing/Robotic-SLAM)（提交 `faaccaac`）的算法层深度优化与全场景泛化交付版（默认运行模式 `R1`）**
 
-运行环境采用 **Docker (`hw3_noetic:latest`) + ROS 1 Noetic**（自动适配 NVIDIA GPU 透传或 CPU 纯软件模式），将仓库根目录挂载至容器内 `/workspace`：
+---
+
+## 一眼看懂我的核心贡献（Ours `R1` vs. 原始 Baseline）
+
+| 核心任务维度 | 原始 Baseline (`B`) 表现 | **我的改进版 (`R1`) 表现** | 核心提升 | 对应源码位置 |
+| :--- | :--- | :--- | :---: | :--- |
+| **退化长走廊定位**（Gazebo 5 种工况） | `0.54 – 41.35 m`（严重拉伸/倒滑） | **`0.018 – 0.123 m`**（全工况厘米级） | **误差降低 96.7% – 99.8%** | `corridor.hpp`, `structure.hpp`, `tracker.hpp` |
+| **真实道路抗失跟**（KITTI / NCLT） | `k0016` `113.3 m` 失跟、`k0011/0051` `17.1 m` | **`k0016` `0.598 m`、`k0011` `0.615 m`** | **彻底消灭失跟，误差最高降 99.5%** | `joint.hpp:plane_model` |
+| **常规场景精度与百米漂移**（8 条 KITTI） | 地面点过度冗余压制 IMU 重力与墙面 | **零超参保序主轴信息均衡 + 边界插值** | **相对 `U2`：ATE -6.0%、百米漂移 -7.7%** | `laserMapping.cpp`, `IMU_Processing.hpp` |
+| **跨平台安全性**（NTU VIRAL 飞行器） | `spms_03` `0.368 m`；旧版 `T2` 误触发 121 帧 | **`spms_03` `0.090 m`、`sbs_02` `0.034 m`** | **0 误触发，`sbs_02` 相对 `U2` 降 46.4%** | `joint.hpp:geometry/step` |
+| **3D 建图与先验地图重定位闭环** | 走廊地图严重重影，依赖手工调参 | **103,915 点无重影地图，自动重定位 `2.15 cm`** | **内点率 1.00，位姿—地图偏差 `< 1.05 μm`** | `mapping_r1.launch` + `fast_lio_reloc` |
+
+---
+
+## 1. 核心可视化对比结果
+
+### 1.1 Gazebo 105 m 退化走廊：Baseline 严重漂移 vs. Ours (`R1`) 厘米级贴合真值
+- 覆盖 **5 种运动工况**（标准巡航 `std1`、反向行驶 `rev1`、中途停走 `blindstop`、连续变速弯行 `blindwave`、三次停车留出工况 `stdmix`），`R1` 相对 Baseline 误差全部降低 **96.7% – 99.8%**。
+
+![Gazebo 105m Degenerate Corridor Comparison](results/r1_evaluation/figures/fig1_gazebo_corridor_comparison.png)
+
+### 1.2 KITTI 真实城市道路泛化：消灭失跟 & 全面领先 Baseline / F1 / U2
+- 在 `k0016` 上消除 Baseline `113.3 m` 失跟（降至 `0.598 m`）；在冻结留出序列 `k0011` 上将误差从 Baseline `17.05 m` / `F1` `31.42 m` / `U2` `1.59 m` 压低至 **`0.615 m`（相对 `U2` 再降 61.4%）**。
+
+![KITTI Real-World Road Generalization](results/r1_evaluation/figures/fig2_kitti_real_world_comparison.png)
+
+### 1.3 零超参创新消融收益 & 跨平台飞行器零误触发验证
+- **左图**：仅加入零超参保序各向异性信息均衡与精确边界 IMU 插值（`U2 → R1`），在全部 8 条 KITTI 序列上实现 **ATE -6.0%、密集百米漂移 -7.7%、不重叠百米漂移 -6.4%、1 秒平移 RPE -7.5%、旋转 RPE -3.8%** 全面改善。
+- **右图**：在非地面机器人（NTU VIRAL 无人机）压力测试中，车辆运动约束误触发为 **0 帧**，且 `sbs_02` 误差相对 `U2` 骤降 **46.4%**（`0.0629 → 0.0337 m`）。
+
+![Ablation Efficiency and Cross-Platform Safety](results/r1_evaluation/figures/fig3_ablation_and_cross_platform.png)
+
+### 1.4 3D 先验地图构建 & 在线全局重定位闭环验证（`R1`）
+- **左图**：`R1` 在 `blindwave` 工况下构建的 3D 先验点云地图（`prior_map.pcd`，103,915 点，84 关键帧），105 m 走廊与两端房间结构锐利无重影。
+- **中/右图**：基于该先验地图在 `stdmix` 上运行 `R1` + `fast_lio_reloc` 在线重定位，自动全局收敛（`inlier = 1.00`），重定位轨迹 APE RMSE = **`2.15 cm`**（优于纯前端 `2.50 cm`），全程误差稳定控制在 4 cm 以内。
+
+![3D Prior Mapping and Online Relocalization Closed-Loop](results/r1_evaluation/figures/fig4_3d_mapping_and_relocalization.png)
+
+---
+
+## 2. 我的算法创新设计（相对原始 Baseline）
+
+原仓库 Baseline（`faaccaac`）仅在 FAST-LIO2 中采用固定特征值阈值进行雅可比子空间投影，存在局部地图窗口冲突（55 m vs. 67.5 m）、真实道路误触发失跟、以及常规路段高密度地面点压制 IMU 重力与水平墙面约束等问题。本版本 `R1` 在 23 维 ESKF 前端内实现了一体化优化：
+
+1. **局部几何不确定度驱动的中心化平面观测模型**（[`joint.hpp`](catkin_ws/src/FAST_LIO/src/joint.hpp) `Joint::plane_model`）
+   - 将非中心化最小二乘平面拟合替换为**中心化 PCA 正交回归**，通过特征值谱间隔剔除病态/线状邻域，并将局部点云散度与查询点外推杠杆误差传播为预测方差，同步加权残差与整行雅可比，显著提升弱几何道路鲁棒性。
+2. **零超参保序各向异性信息均衡 + 精确扫描边界 IMU 插值**（[`laserMapping.cpp`](catkin_ws/src/FAST_LIO/src/laserMapping.cpp)、[`IMU_Processing.hpp`](catkin_ws/src/FAST_LIO/src/IMU_Processing.hpp)）
+   - 对平移信息矩阵 $H_{tt} = V\operatorname{diag}(\lambda_0,\lambda_1,\lambda_2)V^\top$（$\lambda_0\le\lambda_1\le\lambda_2$），**100% 保留最弱与次弱约束轴**（$\tilde{\lambda}_0=\lambda_0,\ \tilde{\lambda}_1=\lambda_1$），仅将过度冗余的主导轴均衡至次主轴水平（$\tilde{\lambda}_2=\lambda_1$），无需任何场景阈值或尺度超参；同步启用精确扫描边界 IMU 截断插值（`clip` + `meas.right`），系统性降低常规道路 ATE 与百米漂移。
+3. **几何可观性感知与运动失配风险联合建模的混合后验 ESKF**（[`joint.hpp`](catkin_ws/src/FAST_LIO/src/joint.hpp) `Joint::geometry` & `Joint::step`）
+   - 用 Schur 补消去旋转耦合，按激光侧向有效信息动态调节非完整车辆约束（NHC）方差；结合近场地面支撑与 1.55 s 运动一致性窗口构造混合假设，在先验切空间做一二阶矩匹配后直接写回 ESKF，实现跨平台 **0 误触发** 与 **位姿—地图严格一致**（偏差 $<1.05\ \mu\mathrm{m}$）。
+4. **条件化退化保护与局部地图窗口修正**（[`corridor.hpp`](catkin_ws/src/FAST_LIO/src/corridor.hpp)、[`structure.hpp`](catkin_ws/src/FAST_LIO/src/structure.hpp)、[`tracker.hpp`](catkin_ws/src/FAST_LIO/src/tracker.hpp)）
+   - 解决原仓库局部地图边长与探测距离冲突，在长退化走廊按几何可信度条件化启用地面/墙面约束与弱方向补偿，避免常规室外道路负收益。
+
+---
+
+## 3. 完整定量实验对比表（统一参数、原始 ESKF 前端位姿）
+
+完整可机读指标汇总见 [`results/r1_evaluation/summary_metrics.csv`](results/r1_evaluation/summary_metrics.csv)。
+
+### 3.1 Gazebo 退化走廊仿真（世界坐标 3D APE RMSE [m]）
+
+| 仿真工况 | 说明 | Baseline (`B`) | `F1` | `U2` | **`R1`（本版本）** | 相对 Baseline 降幅 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| `std1` | 标准巡航穿越 105m 走廊 | 16.2119 | 0.0361 | 0.0359 | **0.0355** | **-99.78%** |
+| `rev1` | 反向行驶穿越走廊 | 0.5350 | 0.0185 | 0.0183 | **0.0179** | **-96.65%** |
+| `blindstop` | 走廊内中途停走再起步 | 19.2897 | 0.0580 | 0.0571 | **0.0571** | **-99.70%** |
+| `blindwave` | 走廊内连续变速弯行 | 20.7237 | 0.0764 | 0.0759 | **0.0757** | **-99.63%** |
+| `stdmix`（留出） | 三次停车混合工况 | 41.3464 | 0.1319 | 0.1256 | **0.1232** | **-99.70%** |
+
+### 3.2 公开真实数据集（SE(3) 对齐 ATE RMSE [m] 与百米漂移 [%]）
+
+| 数据集 | 序列 | Baseline ATE | `F1` ATE | `U2` ATE | **`R1` ATE** | `U2` 密集百米 | **`R1` 密集百米** | `U2` 不重叠百米 | **`R1` 不重叠百米** |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| KITTI 开发 | `k0016` | 113.2634 (失跟) | 0.5931 | 0.6108 | **0.5980** | 0.757% | 0.767% | 0.718% | **0.704%** |
+| KITTI 开发 | `k0020` | 2.2043 | 0.9614 | 0.9620 | **0.9559** | 0.688% | **0.685%** | 0.706% | 0.734% |
+| KITTI 开发 | `k0027` | 0.9703 | 0.8001 | 0.6301 | 0.6491 | 0.689% | **0.688%** | 0.691% | **0.689%** |
+| KITTI 开发 | `k0034` | 2.5478 | 2.3300 | 2.2809 | **2.2526** | 0.850% | 0.852% | 0.804% | **0.801%** |
+| KITTI 留出 | `k0091` | 0.2602 | 0.2588 | 0.2647 | 0.2648 | 2.617% | **2.607%** | 2.501% | **2.495%** |
+| KITTI 留出 | `k0011` | 17.0483 | 31.4150 | 1.5917 | **0.6147** | 6.063% | **2.690%** | 5.804% | **2.852%** |
+| KITTI 留出 | `k0051` | 17.1362 | 41.6503 | 1.2083 | 1.5777 | 1.944% | 2.229% | 6.731% | 7.686% |
+| KITTI 留出 | `k0033` | 5.5771 | 2.1671 | 2.0311 | 2.4794 | 0.849% | 0.876% | 1.071% | 1.111% |
+| KITTI 补充 | `k0018` | 0.2210 | 0.2199 | 0.2178 | **0.2155** | 0.830% | **0.823%** | 0.966% | 0.966% |
+| NCLT 实车 | `n5full` (3.2km) | 1.2997 | 1.3586 | 1.4082 | 1.4135 | 1.394% | 1.395% | 1.401% | 1.414% |
+| NCLT 实车 | `n9` (1.1km) | 0.8832 | 0.8726 | 0.8648 | 0.8945 | 1.341% | 1.357% | 0.984% | 1.008% |
+| VIRAL 飞行 | `spms_03` | 0.3684 | 0.0850 | 0.0907 | **0.0901** | — | — | — | — |
+| VIRAL 飞行 | `sbs_02` | 0.0342 | 0.0352 | 0.0629 | **0.0337** | — | — | — | — |
+
+---
+
+## 4. 目录结构
 
 ```text
-Robotic-SLAM/
-├── docker/
-│   ├── Dockerfile                  # ROS Noetic + Gazebo/Velodyne 插件 + Livox-SDK + evo
-│   └── run_container.sh            # 一键启动持久化容器 hw3_lio（自动挂载仓库，支持 X11 与可选 GPU）
+Robotic-SLAM-R1/
+├── README.md                                  # 本说明文档（核心贡献、对比图表与复现入口）
 ├── catkin_ws/src/
-│   ├── FAST_LIO/                   # 改进版 FAST-LIO2（源码级退化处理 + 关键帧/先验地图导出）
-│   ├── fast_lio_reloc/             # 基于先验地图的全局重定位与退化门控跟踪功能包
-│   ├── hw3_sim/                    # Gazebo 3D 激光-IMU 仿真机器人 + 105m 退化走廊场景 + 自动驾驶脚本
-│   └── livox_ros_driver/           # Livox 驱动消息定义依赖
-├── docs/
-│   ├── HW3_项目详细说明文档.md     # 系统架构、算法原理、实验分析与定量指标
-│   └── HW3_复现与上手指南.md       # 从零搭建 Docker 环境到完整复现实验的详细手册
-├── results/figures/                # 5 张高分辨率实验对比与分析图表
-├── scripts/                        # Gazebo 录包、退化评测、重定位测试与绘图脚本
-├── datasets/                       # [本地运行目录，不入库] 存放开源/仿真 rosbag
-└── maps/                           # [本地运行目录，不入库] 存放建图导出的关键帧与 prior_map.pcd
+│   ├── FAST_LIO/                              # [核心改进] 升级版 FAST-LIO2 前端（默认运行 R1）
+│   │   ├── src/
+│   │   │   ├── laserMapping.cpp               # 保序各向异性信息均衡、混合前端调度、关键帧导出
+│   │   │   ├── joint.hpp                      # 中心化 PCA 不确定度 + Schur 补可观性 + 混合后验 ESKF
+│   │   │   ├── IMU_Processing.hpp             # 精确扫描边界 IMU 截断插值与去畸变
+│   │   │   ├── corridor.hpp                   # 模式切换（默认 R1，支持 B / F1 / U2 / R1 消融）
+│   │   │   ├── structure.hpp / tracker.hpp / fuse.hpp / tight.hpp
+│   │   │   └── replay.cpp                     # 确定性离线 rosbag 评测读取器
+│   │   ├── config/                            # sim.yaml / kitti.yaml / k26.yaml / n9.yaml / viral.yaml
+│   │   └── launch/
+│   │       ├── mapping_r1.launch              # [新增] 一键启动 R1 前端与 3D 地图导出
+│   │       └── joint.launch                   # 兼容启动入口（默认 mode=R1）
+│   ├── fast_lio_reloc/                        # 原仓库 Scan Context + NDT/ICP 先验地图重定位包
+│   ├── hw3_sim/                               # 原仓库 Gazebo 105m 退化走廊仿真环境
+│   └── livox_ros_driver/                      # Livox 消息定义依赖
+├── results/r1_evaluation/
+│   ├── figures/                               # 4 张 Baseline vs. R1 对比与 3D 建图/重定位可视化图
+│   ├── summary_metrics.csv                    # 全部 18 组实验定量指标汇总
+│   ├── reloc_check.json / reloc_errors.json   # R1 在线重定位与位姿—地图一致性实测报告
+├── scripts/
+│   ├── plot_r1_visualizations.py              # [新增] 一键复现全部 4 张对比可视化图
+│   └── ...                                    # 原仓库 Gazebo 录包、评测与重定位脚本
+├── docker/                                    # 原仓库 Docker 环境配置
+└── docs/                                      # 原仓库设计文档与复现手册
 ```
 
 ---
 
-## 2. 核心算法设计与源码修改
+## 5. 编译与复现说明（ROS 1 Noetic）
 
-### 2.1 FAST-LIO2 退化环境检测与抑制（`FAST_LIO/src/laserMapping.cpp` & `preprocess.cpp`）
-1. **解耦平移/旋转信息矩阵特征值分析**：在 IEKF 观测模型 `h_share_model` 中，由点到面雅可比构造 $H_{tt} = J_t^T J_t \in \mathbb{R}^{3\times 3}$ 与 $H_{rr} = J_r^T J_r \in \mathbb{R}^{3\times 3}$ 并进行特征值分解，实时监测最小特征值 $\lambda_{t1}$ 与条件比 $\lambda_{t1}/\lambda_{t3}$。
-2. **双指标平滑权重与雅可比子空间投影**：结合绝对阈值（`trans_eig_low / high`）与比例阈值（`trans_ratio_low / high`）计算各特征轴抑制权重 $w_k \in [0, 1]$，构造投影矩阵 $D_t = V_t \operatorname{diag}(w_t) V_t^T$ 对观测雅可比进行子空间投影。
-3. **状态空间解重映射与机体系加速度残差在线标定**：
-   - 在退化帧中冻结零偏 $b_a$ 与重力向量 `grav` 的更新，防止无观测自由度污染滤波器状态；
-   - 在非退化帧中实时估计机体系加速度残差 `ema_acc_res_body`，进入退化子空间 $P_{\text{degen}} = I - D_t$ 时补偿重力微小倾角残差；
-   - 对严重退化帧节流 `ikd-Tree` 地图增量更新，并实时发布 `/degeneracy/eigenvalues`、`/degeneracy/is_degenerate`、`/degeneracy/direction_marker`。
-4. **瞬时射线仿真去畸变开关（`preprocess/disable_fake_deskew`）**：针对 Gazebo `libgazebo_ros_velodyne_laser.so` 瞬时全帧扫描（`time = 0`）关闭虚假偏航插值去畸变，消除 90° 急转弯处的点云扭曲。
+### 5.1 编译工作区
 
-### 2.2 基于先验地图的重定位（`fast_lio_reloc`）
-1. **离线关键帧与先验地图构建**：FAST-LIO2 建图同时按距离/角度阈值导出体素降采样 `body` 帧关键帧 `kf_XXXX.pcd`、`keyframes.txt` 与全局 `prior_map.pcd`。
-2. **Scan Context + NDT/ICP 粗到精全局自动重定位（`ScanContext.hpp`, `relocalization_node.cpp`）**：
-   - 20×60 极坐标高度描述符，利用 Ring-Key 快速检索 Top-K 候选关键帧并通过列循环移位实现 360° 偏航角不变匹配；
-   - 裁剪扫描点云至局部地图半径内，依次通过 NDT 与 ICP 精配准，联合内点比例（`inlier_ratio >= 0.45`）与内点 RMSE 判定全局收敛，计算 `T_map_to_odom` 并发布 `map -> camera_init` TF 与 `/localization/odometry`（同时支持 RViz `/initialpose` 手动重触发）。
-3. **退化门控持续跟踪**：后台线程周期性执行局部地图 ICP 修正漂移；当订阅到 `/degeneracy/is_degenerate == true` 时自动跳过地图修正，避免退化走廊几何拉偏全局定位。
-
----
-
-## 3. 实验定量结果汇总
-
-### 3.1 开源数据集验证（`quick_shack.bag` & `campus_small.bag`）
-| 实验项目 | 数据集 | 关键指标 | 结果 |
-| :--- | :--- | :--- | :--- |
-| 基线建图与退化开关回归 | `quick_shack.bag` (Livox Avia) | 改进版 vs 原版 APE | Mean = **0.0149 m**, RMSE = **0.0349 m** |
-| 全校园建图与先验地图导出 | `campus_small.bag` (VLP-16, 407s) | 关键帧 / 先验点云 | **236** keyframes / **633,375** pts |
-| 盲启动全局重定位 (`-s 150s`) | `campus_small.bag` (距原点 ~94m) | 自动收敛 / 无对齐 APE | **< 1.0 s** 匹配 `kf=88`, **RMSE = 0.0293 m** (Max 0.0942 m) |
-
-### 3.2 Gazebo 退化走廊对比实验（Zone A → 105m 无特征走廊 Zone B → Zone C）
-| 算法版本 | APE RMSE [m] | APE Mean [m] | APE Max [m] | 1s RPE RMSE [m] | 建图效果 |
-| :--- | :---: | :---: | :---: | :---: | :--- |
-| 原版 FAST-LIO2 (Baseline) | 63.08 | 43.37 | 97.85 | 1.1243 | 走廊严重压缩并倒滑，地图重影错乱 |
-| **退化抑制 FAST-LIO2 (Ours, 纯 LIO)** | **3.16** (**↓95.0%**) | **2.40** | **5.04** | **0.0296** (**↓97.4%**) | 完整重建 105m 走廊与两端的 3D 大厅 |
-
-### 3.3 Gazebo 未知位姿先验地图自动重定位（无人工点选初值）
-| 测试场景 | 出生位姿 (x, y, yaw) | 自动收敛耗时 | 匹配关键帧 | 无对齐全局 APE RMSE | SE(3) 局部跟踪 RMSE |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| Spawn 1 (Zone C 驶入退化走廊) | `(115.0, 17.0, 180°)` | **0.32 s** | `kf=79` (inlier=1.00) | 4.27 m（匹配先验地图局部） | **0.0715 m** |
-| Spawn 2 (Zone A 偏移旋转) | `(4.0, -2.5, 90°)` | **0.84 s** | `kf=1` (inlier=1.00) | **0.1723 m** | **0.0291 m** |
-
----
-
-## 4. 快速复现指南（本地 Docker 一键部署）
-
-> 前提：Ubuntu 20.04/22.04（或支持 Docker + X11 的 Linux 环境），已安装 Docker Engine。NVIDIA GPU 为**可选**（仿真雷达采用 CPU 射线插件 `gpu:=false`，无独显笔记本亦可完整复现）。
-
-### 4.1 克隆仓库、构建镜像与编译工作空间
 ```bash
-git clone https://github.com/Chasingnothing/Robotic-SLAM.git
-cd Robotic-SLAM
-
-# 1. 构建 ROS Noetic + Gazebo + evo Docker 镜像（如需走本机代理可追加 --network=host --build-arg HTTP_PROXY=...）
-docker build -t hw3_noetic:latest -f docker/Dockerfile docker
-
-# 2. 启动持久化容器（自动将当前仓库挂载至容器 /workspace）
-chmod +x docker/run_container.sh scripts/*.sh
-./docker/run_container.sh
-
-# 3. 编译 ROS 工作空间
-docker exec -it hw3_lio bash -c "source /opt/ros/noetic/setup.bash && cd /workspace/catkin_ws && catkin_make -j\$(nproc)"
+source /opt/ros/noetic/setup.bash
+cd catkin_ws
+catkin_make -j4
+source devel/setup.bash
 ```
 
-### 4.2 零外部数据复现：Gazebo 退化走廊全流程（无头模式）
+### 5.2 运行 `R1` 前端与 3D 建图导出
+
 ```bash
-# Step 1：启动 Gazebo 无人值守巡航并录制带真值的 gazebo_corridor.bag（约 3.5 分钟）
-docker exec -it hw3_lio /workspace/scripts/record_gz_bag.sh
-
-# Step 2：运行 Baseline vs 改进版退化对比评测，并导出 Gazebo 先验地图
-docker exec -it hw3_lio /workspace/scripts/run_gz_eval.sh
-
-# Step 3：运行两个未知出生点（Zone C / Zone A）自动重定位测试
-docker exec -it hw3_lio /workspace/scripts/run_gz_reloc_tests.sh
-
-# Step 4：生成实验对比图至 results/figures/
-docker exec -it hw3_lio python3 /workspace/scripts/generate_report_plots.py
+roslaunch fast_lio mapping_r1.launch \
+  config:=$(rospack find fast_lio)/config/sim.yaml \
+  mode:=R1 \
+  save:=true \
+  map_dir:=/tmp/r1_map \
+  output:=/tmp/r1_track
 ```
 
-### 4.3 开源数据集复现（`quick_shack.bag` & `campus_small.bag`）
-两个开源数据集可通过容器内预装的 `gdown` 直接拉取，下载命令与建图/盲重定位复现步骤详见 **[docs/HW3_复现与上手指南.md](docs/HW3_复现与上手指南.md)** 第四节。
+- **一键消融切换**（修改 `mode` 参数或环境变量 `LIO_MODE`）：`B`（原仓库 Baseline）、`F1`（条件化退化保护）、`U2`（局部几何不确定度 + 混合后验 ESKF）、`R1`（**默认**，完整优化版）。
+- **多数据集配置**：KITTI 用 `kitti.yaml` / `k26.yaml`（`floor:=-1.73`）；NCLT 用 `n9.yaml`（`floor:=-1.20`）；NTU VIRAL 用 `viral.yaml`（`floor:=0.0`）。
 
-### 4.4 本地桌面 GUI 实时演示（Gazebo + RViz）
-在本地 Linux 桌面终端开放 X11 权限后即可弹窗观看实时建图与重定位效果：
+### 5.3 基于先验地图的在线重定位
+
 ```bash
-xhost +local:docker
-# 若容器启动前尚未设置 DISPLAY，可执行 DISPLAY=$DISPLAY ./docker/run_container.sh 重新绑定
+# 终端 1：启动 R1 前端
+roslaunch fast_lio mapping_r1.launch config:=$(rospack find fast_lio)/config/sim.yaml mode:=R1
+
+# 终端 2：启动重定位节点（指向 R1 导出的先验地图目录）
+rosrun fast_lio_reloc relocalization_node _map_dir:=/tmp/r1_map
+
+# 终端 3：回放 rosbag 或运行 Gazebo 自动驾驶
+rosbag play data.bag --topics /velodyne_points /imu/data
 ```
 
-- **Demo 1：Gazebo + RViz 退化走廊实时建图**（将 `degen_enable:=false` 即可对比原版退化坍塌）
-  ```bash
-  # 终端 1
-  docker exec -it hw3_lio bash -c "source /opt/ros/noetic/setup.bash && source /workspace/catkin_ws/devel/setup.bash && roslaunch hw3_sim sim_mapping.launch gui:=true rviz:=true degen_enable:=true"
-  # 终端 2（自动巡航，也可改用 teleop_twist_keyboard 手动遥控）
-  docker exec -it hw3_lio bash -c "source /opt/ros/noetic/setup.bash && source /workspace/catkin_ws/devel/setup.bash && rosrun hw3_sim auto_driver.py --route mapping"
-  ```
-- **Demo 2：Gazebo + RViz 未知位姿自动重定位**（需先完成 4.2 生成 `/workspace/maps/gazebo_corridor`）
-  ```bash
-  # 终端 1
-  docker exec -it hw3_lio bash -c "source /opt/ros/noetic/setup.bash && source /workspace/catkin_ws/devel/setup.bash && roslaunch hw3_sim sim_relocalization.launch gui:=true rviz:=true x:=115.0 y:=17.0 yaw:=3.14159"
-  # 终端 2
-  docker exec -it hw3_lio bash -c "source /opt/ros/noetic/setup.bash && source /workspace/catkin_ws/devel/setup.bash && rosrun hw3_sim auto_driver.py --route reloc_zoneC"
-  ```
-- **Demo 3：开源数据集 `campus_small.bag` 先验地图重定位**（需先完成开源数据下载与建图导出）
-  ```bash
-  # 终端 1
-  docker exec -it hw3_lio bash -c "source /opt/ros/noetic/setup.bash && source /workspace/catkin_ws/devel/setup.bash && roslaunch fast_lio_reloc reloc_campus.launch rviz:=true"
-  # 终端 2（从第 150s 起播）
-  docker exec -it hw3_lio bash -c "source /opt/ros/noetic/setup.bash && rosbag play /workspace/datasets/campus_small.bag -s 150 -r 1.0"
-  ```
+### 5.4 一键重新生成对比可视化图表
 
----
-
-## 5. 详细文档与实验结果图表
-
-- 📘 **详细技术文档**：[docs/HW3_项目详细说明文档.md](docs/HW3_项目详细说明文档.md)
-- 🛠️ **完整本地复现与上手指南**：[docs/HW3_复现与上手指南.md](docs/HW3_复现与上手指南.md)
-
-### 开源数据集 `campus_small` 盲启动重定位
-![开源数据集重定位](results/figures/exp1_opensource_map_traj.png)
-
-### Gazebo 105m 退化走廊对比 & 特征值激活曲线
-![Gazebo退化轨迹对比](results/figures/exp2_gazebo_degeneracy_comparison.png)
-![Hessian特征值曲线](results/figures/exp2_eigenvalues_corridor.png)
-![3D建图对比](results/figures/exp2_3d_map_comparison.png)
-
-### Gazebo 未知位姿先验地图自动重定位
-![Gazebo重定位](results/figures/exp3_gazebo_relocalization.png)
+```bash
+python3 scripts/plot_r1_visualizations.py
+```

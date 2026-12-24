@@ -74,11 +74,14 @@ class ImuProcess
   M3D Lidar_R_wrt_IMU;
   V3D Lidar_T_wrt_IMU;
   V3D mean_acc;
+ public:
+  double measured_scale() const {return G_m_s2/mean_acc.norm();}
+ private:
   V3D mean_gyr;
   V3D angvel_last;
-  V3D acc_s_last;
+  V3D acc_s_last = V3D::Zero();
   double start_timestamp_;
-  double last_lidar_end_time_;
+  double last_lidar_end_time_ = 0.;
   int    init_iter_num = 1;
   bool   b_first_frame_ = true;
   bool   imu_need_init_ = true;
@@ -203,6 +206,11 @@ void ImuProcess::IMU_init(const MeasureGroup &meas, esekfom::esekf<state_ikfom, 
 
   esekfom::esekf<state_ikfom, 12, input_ikfom>::cov init_P = kf_state.get_P();
   init_P.setIdentity();
+  if(lab::precision){
+    init_P.block<3,3>(0,0)*=.0001;
+    init_P.block<3,3>(3,3)*=.0001;
+    init_P.block<3,3>(12,12)*=.01;
+  }
   init_P(6,6) = init_P(7,7) = init_P(8,8) = 0.00001;
   init_P(9,9) = init_P(10,10) = init_P(11,11) = 0.00001;
   init_P(15,15) = init_P(16,16) = init_P(17,17) = 0.0001;
@@ -218,6 +226,10 @@ void ImuProcess::UndistortPcl(const MeasureGroup &meas, esekfom::esekf<state_ikf
   /*** add the imu of the last frame-tail to the of current frame-head ***/
   auto v_imu = meas.imu;
   v_imu.push_front(last_imu_);
+  // Use the sample already buffered across the boundary. Do not consume it.
+  const bool clip=(lab::pmethod || lab::r_any) && !lab::plane.ok && lidar_type!=MARSIM &&
+    (meas.right || meas.imu.back()->header.stamp.toSec()>=meas.lidar_end_time);
+  if(clip && meas.right) v_imu.push_back(meas.right);
   const double &imu_beg_time = v_imu.front()->header.stamp.toSec();
   const double &imu_end_time = v_imu.back()->header.stamp.toSec();
 
@@ -238,7 +250,7 @@ void ImuProcess::UndistortPcl(const MeasureGroup &meas, esekfom::esekf<state_ikf
   /*** Initialize IMU pose ***/
   state_ikfom imu_state = kf_state.get_x();
   IMUpose.clear();
-  IMUpose.push_back(set_pose6d(0.0, acc_s_last, angvel_last, imu_state.vel, imu_state.pos, imu_state.rot.toRotationMatrix()));
+  IMUpose.push_back(set_pose6d(clip?last_lidar_end_time_-pcl_beg_time:0., acc_s_last, angvel_last, imu_state.vel, imu_state.pos, imu_state.rot.toRotationMatrix()));
 
   /*** forward propagation at each imu point ***/
   V3D angvel_avr, acc_avr, acc_imu, vel_imu, pos_imu;
@@ -275,6 +287,19 @@ void ImuProcess::UndistortPcl(const MeasureGroup &meas, esekfom::esekf<state_ikf
       dt = tail->header.stamp.toSec() - head->header.stamp.toSec();
     }
     
+    double time_end=tail->header.stamp.toSec();
+    if(clip){
+      const double h=head->header.stamp.toSec(), t=time_end;
+      const double start=std::max(h,last_lidar_end_time_);
+      time_end=std::min(t,pcl_end_time);
+      dt=time_end-start;
+      if(dt<=0 || t<=h)continue;
+      const double f=((start-h)+.5*dt)/(t-h);
+      const auto &a=head->linear_acceleration,&b=tail->linear_acceleration;
+      const auto &c=head->angular_velocity,&d=tail->angular_velocity;
+      acc_avr=((1.-f)*V3D(a.x,a.y,a.z)+f*V3D(b.x,b.y,b.z))*G_m_s2/mean_acc.norm();
+      angvel_avr=(1.-f)*V3D(c.x,c.y,c.z)+f*V3D(d.x,d.y,d.z);
+    }
     in.acc = acc_avr;
     in.gyro = angvel_avr;
     Q.block<3, 3>(0, 0).diagonal() = cov_gyr;
@@ -291,14 +316,14 @@ void ImuProcess::UndistortPcl(const MeasureGroup &meas, esekfom::esekf<state_ikf
     {
       acc_s_last[i] += imu_state.grav[i];
     }
-    double &&offs_t = tail->header.stamp.toSec() - pcl_beg_time;
+    double offs_t = time_end - pcl_beg_time;
     IMUpose.push_back(set_pose6d(offs_t, acc_s_last, angvel_last, imu_state.vel, imu_state.pos, imu_state.rot.toRotationMatrix()));
   }
 
   /*** calculated the pos and attitude prediction at the frame-end ***/
   double note = pcl_end_time > imu_end_time ? 1.0 : -1.0;
   dt = note * (pcl_end_time - imu_end_time);
-  kf_state.predict(dt, Q, in);
+  if(!clip) kf_state.predict(dt, Q, in);
   
   imu_state = kf_state.get_x();
   last_imu_ = meas.imu.back();
@@ -320,7 +345,7 @@ void ImuProcess::UndistortPcl(const MeasureGroup &meas, esekfom::esekf<state_ikf
           acc_imu<<VEC_FROM_ARRAY(tail->acc);
           angvel_avr<<VEC_FROM_ARRAY(tail->gyr);
 
-          for(; it_pcl->curvature / double(1000) > head->offset_time; it_pcl --)
+          for(; it_pcl->curvature / double(1000) > head->offset_time || (clip && head==IMUpose.begin()); it_pcl --)
           {
               dt = it_pcl->curvature / double(1000) - head->offset_time;
 
@@ -339,7 +364,7 @@ void ImuProcess::UndistortPcl(const MeasureGroup &meas, esekfom::esekf<state_ikf
               it_pcl->y = P_compensate(1);
               it_pcl->z = P_compensate(2);
 
-              if (it_pcl == pcl_out.points.begin()) break;
+              if (it_pcl == pcl_out.points.begin()) { if(clip)return; break; }
           }
       }
   }
@@ -367,13 +392,14 @@ void ImuProcess::Process(const MeasureGroup &meas,  esekfom::esekf<state_ikfom, 
     {
       cov_acc *= pow(G_m_s2 / mean_acc.norm(), 2);
       imu_need_init_ = false;
+      if(lab::fusion && lab::mode!="F0")last_lidar_end_time_=meas.lidar_end_time;
 
       cov_acc = cov_acc_scale;
       cov_gyr = cov_gyr_scale;
       ROS_INFO("IMU Initial Done");
       // ROS_INFO("IMU Initial Done: Gravity: %.4f %.4f %.4f %.4f; state.bias_g: %.4f %.4f %.4f; acc covarience: %.8f %.8f %.8f; gry covarience: %.8f %.8f %.8f",\
       //          imu_state.grav[0], imu_state.grav[1], imu_state.grav[2], mean_acc.norm(), cov_bias_gyr[0], cov_bias_gyr[1], cov_bias_gyr[2], cov_acc[0], cov_acc[1], cov_acc[2], cov_gyr[0], cov_gyr[1], cov_gyr[2]);
-      fout_imu.open(DEBUG_FILE_DIR("imu.txt"),ios::out);
+      fout_imu.open("/dev/null",ios::out);
     }
 
     return;
