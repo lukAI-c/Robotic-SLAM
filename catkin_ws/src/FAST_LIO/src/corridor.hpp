@@ -12,8 +12,9 @@ namespace lab {
 using V=Eigen::Vector3d;using M=Eigen::Matrix3d;
 static double opt(const char *k,double d){const char *v=getenv(k);return v?atof(v):d;}
 static std::string field(const char *k,const char *d=""){return getenv(k)?getenv(k):d;}
-static const std::string mode=field("LIO_MODE","R1"),bag=field("LIO_BAG");
-static const bool r_any=mode=="R1"||mode=="R2"||mode=="R3";
+static const std::string mode=field("LIO_MODE","X2"),bag=field("LIO_BAG");
+static const bool x_any=mode=="X1"||mode=="X2";
+static const bool r_any=x_any||mode=="R1"||mode=="R2"||mode=="R3";
 static const bool unified=r_any||mode=="U1"||mode=="U2"||mode=="U3"||mode=="U4"||mode=="U5"||mode=="U6";
 static const bool tls=r_any||mode=="U2"||mode=="U3"||mode=="U4";
 static const bool control=mode=="CV"||mode=="ALWAYS"||mode=="UNGATED";
@@ -58,11 +59,35 @@ struct Plane {
   bool ok=false;
   int frames=0,n=0;
   V normal=V::UnitZ(),ref=V::Zero();
-  double height=0,h0=0,sigma=0,confidence=0;
+  double height=0,h0=0,sigma=0,confidence=0,z0=0,z0_sum=0; bool z_init=false;
   template<class Cloud,class State> void fit(const Cloud& cloud,const State&s) {
     ok=false; if(!ground)return;
     // Fit z=ax+by+c on the near field. Robustly remove outliers in a second pass.
-    V coef(0,0,floor_z);
+    // For x_any (Eq-LIO+): online ground-height self-calibration (zero LIO_FLOOR_Z hardcoding),
+    // gated to low-speed startup so dynamic outdoor highways never falsely trigger corridor mode.
+    double z_ref = floor_z;
+    if (x_any) {
+      if (z_init) {
+        z_ref = z0;
+      } else {
+        if (V(s.vel).norm() > 0.5) return;
+        int hist[56] = {}, htot = 0;
+        for (const auto &p : cloud.points) {
+          if (!std::isfinite(p.z) || p.z > -0.20 || p.z < -2.95 || p.x*p.x + p.y*p.y > 36.0) continue;
+          int bin = int((-p.z - 0.20) * 20.0);
+          if (bin >= 0 && bin < 56) { ++hist[bin]; ++htot; }
+        }
+        if (htot < 150) return;
+        int best = 0, best_i = 0;
+        for (int i = 1; i < 55; ++i) {
+          int k = hist[i-1] + hist[i] + hist[i+1];
+          if (k > best) { best = k; best_i = i; }
+        }
+        if (best < 120) return;
+        z_ref = -(0.20 + (best_i + 0.5) / 20.0);
+      }
+    }
+    V coef(0,0,z_ref);
     for(int pass=0;pass<2;++pass){
       M aa=M::Zero(); V ab=V::Zero(); double bb=0;n=0;
       for(const auto &p:cloud.points){
@@ -79,13 +104,15 @@ struct Plane {
     normal=s.offset_R_L_I*nl;
     height=-coef.z()*nl.z()-normal.dot(s.offset_T_L_I);
     V nw=s.rot*normal;
-    if(sigma>.012||nw.z()<.99939||fabs(coef.z()-floor_z)>.04)return;
+    const double min_nz = x_any ? 0.978 : 0.99939;
+    if(sigma>.012||nw.z()<min_nz||fabs(coef.z()-z_ref)>.04)return;
     // The local world frame is anchored by the startup IMU pose, never by GT.
     if(frames<8){
       if(frames>0 && nw.dot(ref.normalized())<.9998)return;
-      ref+=((plus||mode=="G8"||mode=="W2")?normal:nw); h0+=height;
+      if(x_any && frames>0 && fabs(coef.z()-z0_sum/frames)>.04)return;
+      ref+=((plus||mode=="G8"||mode=="W2")?normal:nw); h0+=height; z0_sum+=coef.z();
       if(++frames<8)return;
-      ref.normalize();h0/=8.;
+      ref.normalize();h0/=8.; z0=z0_sum/8.; z_init=true;
     }
     const double angle=(nw-ref).norm();
     const double dz=ref.dot(s.pos)-height+h0;
@@ -94,7 +121,7 @@ struct Plane {
     ok=confidence>.08;
   }
   template<class Point> bool used(const Point&p)const{
-    return ok && p.x*p.x+p.y*p.y<=36.0 && fabs(p.z-floor_z)<.08;
+    return ok && p.x*p.x+p.y*p.y<=36.0 && fabs(p.z-(x_any?z0:floor_z))<.08;
   }
   template<class State,class Obs> void append(const State&s,Obs&o,int k)const{
     if(!ok)return;

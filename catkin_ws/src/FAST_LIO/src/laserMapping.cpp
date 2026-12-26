@@ -861,7 +861,7 @@ void h_share_model(state_ikfom &s, esekfom::dyn_share_datastruct<double> &ekfom_
                 Eigen::Vector3d l = es_sat.eigenvalues().cwiseMax(1e-6);
                 Eigen::Matrix3d V = es_sat.eigenvectors();
                 Eigen::Vector3d leff = l;
-                if (lab::mode == "R1") {
+                if (lab::mode == "R1" || lab::x_any) {
                     leff(2) = l(1);
                 } else if (lab::mode == "R2") {
                     const double sat = l(2) / std::sqrt(1.0 + std::pow(l(2) / 120.0, 2));
@@ -1211,11 +1211,13 @@ int main(int argc, char** argv)
             dt_scan = std::max(0.02, std::min(0.3, dt_scan));
             last_scan_time_degen = lidar_end_time;
 
-            lab::plane.fit(*feats_undistort,state_point);
             lab::axes.monitor(Measures);
+            if (!lab::x_any || lab::axes.stable) lab::plane.fit(*feats_undistort,state_point);
+            else lab::plane.ok = false;
             lab::axes.fit(*feats_undistort,state_point);
             if(lab::range_rows) lab::tracker.observe(*feats_undistort,lidar_end_time,dt_scan);
             state_ikfom x_pred = kf.get_x();
+            Eigen::Matrix<double, 23, 23> P_pred = kf.get_P();
             double solve_H_time = 0;
             kf.update_iterated_dyn_share_modified(LASER_POINT_COV, solve_H_time);
             state_point = kf.get_x();
@@ -1285,6 +1287,36 @@ int main(int argc, char** argv)
                     state_point.grav = x_pred.grav;
                 }
                 kf.change_x(state_point);
+                if (lab::mode == "X2")
+                {
+                    // Cross-Covariance-Preserving SPD Degenerate-Subspace Restoration:
+                    // P_sync = P_post + Q * (P_pred - P_post)_+ * Q^T, where Q = I - M.
+                    Eigen::Matrix<double, 23, 23> P_post = kf.get_P();
+                    Eigen::Matrix<double, 23, 23> Q_op = Eigen::Matrix<double, 23, 23>::Zero();
+                    Eigen::Matrix3d Q_t = Eigen::Matrix3d::Identity() - latest_D_t;
+                    for (int k = 0; k < 2; ++k) {
+                        if (lab::tracker.wallrow(k)) {
+                            Q_t.row(k).setZero(); Q_t.col(k).setZero();
+                        }
+                    }
+                    Q_op.block<3, 3>(0, 0) = Q_t;
+                    Q_op.block<3, 3>(12, 12) = Q_t;
+                    if (latest_min_weight_t < 0.5) {
+                        Q_op.block<3, 3>(18, 18) = Eigen::Matrix3d::Identity();
+                        Q_op.block<2, 2>(21, 21) = Eigen::Matrix2d::Identity();
+                    }
+                    Eigen::Matrix<double, 23, 23> dP = 0.5 * ((P_pred - P_post) + (P_pred - P_post).transpose());
+                    Eigen::SelfAdjointEigenSolver<Eigen::Matrix<double, 23, 23>> es_dp(dP);
+                    if (es_dp.info() == Eigen::Success) {
+                        Eigen::Matrix<double, 23, 1> evals = es_dp.eigenvalues().cwiseMax(0.0);
+                        Eigen::Matrix<double, 23, 23> dP_psd = es_dp.eigenvectors() * evals.asDiagonal() * es_dp.eigenvectors().transpose();
+                        Eigen::Matrix<double, 23, 23> P_sync = P_post + Q_op * dP_psd * Q_op.transpose();
+                        P_sync = 0.5 * (P_sync + P_sync.transpose());
+                        if (P_sync.allFinite() && Eigen::LDLT<Eigen::Matrix<double, 23, 23>>(P_sync).isPositive()) {
+                            kf.change_P(P_sync);
+                        }
+                    }
+                }
             }
             if(lab::plus&&!lab::range_rows) lab::tracker.observe(*feats_undistort,lidar_end_time,dt_scan);
             lab::correct_speed(lidar_end_time,dt_scan,Measures);

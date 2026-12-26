@@ -1,0 +1,9 @@
+scenario,description,Baseline_m,Uncert_LIO_U2_m,Eq_LIO_R1_m,Eq_LIO_Plus_X2_m,X2_vs_R1_pct,X2_z_rmse_m,X2_check_m
+blindwave,Standard 105m corridor (LiDAR z=-0.40m 0deg),20.7253,0.0756,0.0755,0.0766,+1.46%,0.0016,0.0
+blindwave_tall,Taller robot (+0.35m LiDAR z=-0.75m zero LIO_FLOOR_Z),29.3741,0.6950,4.8824,0.0776,-98.41%,0.0017,0.0
+blindwave_slope,4-deg uphill 105m ramp corridor (7.3m climb),23.3660,1166.8330,1212.2854,0.4579,-99.96%,0.0015,0.0
+blindwave_tall_slope,Taller robot (+0.35m) + 4-deg uphill ramp combined,25.1462,68.0647,72.7442,0.4640,-99.36%,0.0015,0.0
+k0011,KITTI Holdout 12m/s semi-degenerate road (zero LIO_FLOOR_Z),17.0483,1.5917,0.6147,0.2362,-61.57%,0.0543,0.0
+k0051,KITTI Holdout open highway (zero LIO_FLOOR_Z),17.1362,1.2083,1.5777,1.1793,-25.25%,0.2683,0.0
+k0027,KITTI Dev hilly/curved urban road (zero LIO_FLOOR_Z),0.9703,0.6301,0.6738,0.6204,-7.93%,0.4621,0.0
+k0016,KITTI Dev 12m/s high-speed start (zero LIO_FLOOR_Z),113.2634,0.6108,0.5980,0.5940,-0.67%,0.3956,0.0

@@ -163,7 +163,8 @@ struct AxialTracker {
     for(int k=0;k<2;k++)if(fabs(R(k,0))>.998){ax=k;sign=R(k,0)>0?1:-1;}
     std::vector<Sample> hits0,hits1;hits0.reserve(4500);hits1.reserve(4500);
     for(auto &p:raw.points){
-      if(p.z<.045||p.z>2.85)continue;
+      const double hz = x_any ? (p.z - plane.z0) : (p.z + 0.3977);
+      if(hz<0.4427||hz>3.2477)continue;
       V z=A*V(p.x,p.y,p.z)+off;
       if(!z.allFinite()||z.head<2>().squaredNorm()>2401.)continue;
       hits0.push_back({z.x(),z.y()});hits1.push_back({z.y(),z.x()});
@@ -229,7 +230,17 @@ struct AxialTracker {
   }
   void vehicle(double t,double dt,const M&R,const V&v,bool &allow,const MeasureGroup&m){
     if(axes.stable && plane.ok && bc==0){
-      const double b=axes.mean.x()/axes.samples-9.81*plane.normal.x();
+      double b;
+      if (x_any) {
+        const V g_w(state_point.grav[0], state_point.grav[1], state_point.grav[2]);
+        if (g_w.head<2>().norm() >= 0.15) {
+          b = axes.mean.x()/axes.samples + (R.transpose() * g_w).x();
+        } else {
+          b = axes.mean.x()/axes.samples - 9.81*plane.normal.x();
+        }
+      } else {
+        b = axes.mean.x()/axes.samples - 9.81*plane.normal.x();
+      }
       bias=(fabs(b)>.009&&fabs(b)<.12)?b:0;bc=1;
     }
     // Keep inertial integration continuous through curved regions. The IMU

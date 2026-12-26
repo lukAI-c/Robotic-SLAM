@@ -31,7 +31,8 @@ struct Structure {
     std::vector<std::pair<double,double>> pts;
     int counts[2][402]={};
     for(const auto&p:data.points){
-      if(p.z<.04||p.z>2.6)continue;
+      const double hz = x_any ? (p.z - plane.z0) : (p.z + 0.3977);
+      if(hz<0.4377||hz>2.9977)continue;
       V q=mat*V(p.x,p.y,p.z);
       if(!q.allFinite()||q.head<2>().squaredNorm()>625.)continue;
       pts.emplace_back(q.x(),q.y());

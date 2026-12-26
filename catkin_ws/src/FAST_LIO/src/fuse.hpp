@@ -45,7 +45,14 @@ static void correct_speed(double t,double dt,const MeasureGroup &meas){
       const double ts=m->header.stamp.toSec();
       const double ds=ts-last_acc_t;
       if(ds>0 && ds<.03){
-        dv+=m->linear_acceleration.x*ds;
+        double ax_kin = m->linear_acceleration.x;
+        if (x_any) {
+          const V g_w(state_point.grav[0], state_point.grav[1], state_point.grav[2]);
+          if (g_w.head<2>().norm() >= 0.15) {
+            ax_kin += (R.transpose() * g_w).x();
+          }
+        }
+        dv+=ax_kin*ds;
         gyro_z+=m->angular_velocity.z*ds;
         imu_dt+=ds;
       }else gap=true;
