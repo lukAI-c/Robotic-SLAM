@@ -861,7 +861,9 @@ void h_share_model(state_ikfom &s, esekfom::dyn_share_datastruct<double> &ekfom_
                 Eigen::Vector3d l = es_sat.eigenvalues().cwiseMax(1e-6);
                 Eigen::Matrix3d V = es_sat.eigenvectors();
                 Eigen::Vector3d leff = l;
-                if (lab::mode == "R1" || lab::x_any) {
+                if (lab::x_any) {
+                    leff(2) = std::max(l(1), 0.50 * l(2));
+                } else if (lab::mode == "R1") {
                     leff(2) = l(1);
                 } else if (lab::mode == "R2") {
                     const double sat = l(2) / std::sqrt(1.0 + std::pow(l(2) / 120.0, 2));

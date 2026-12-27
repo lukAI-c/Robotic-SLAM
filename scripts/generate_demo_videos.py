@@ -149,7 +149,7 @@ def interp_gt(est: np.ndarray, gt: np.ndarray):
 
 
 # ==============================================================================
-# DEMO 1: Gazebo 105 m Corridor Real-Time 3D Point Cloud Mapping (Baseline vs Eq-LIO+)
+# DEMO 1: Gazebo 105 m Corridor Real-Time 3D Point Cloud Mapping (Vanilla FAST-LIO2 vs Eq-LIO+)
 # ==============================================================================
 def render_demo1():
     out_dir = FRAME_ROOT / "demo1"
@@ -158,12 +158,12 @@ def render_demo1():
         f.unlink()
 
     boxes, cyls = parse_world_geometry()
-    gt = np.loadtxt(U_DIR / "bags/blindwave/gt.tum")
-    b_tum = np.loadtxt(U_DIR / "run/blindwave/tdev1/B.tum")
-    x2_tum = np.loadtxt(U_DIR / "run/blindwave/x2v3/X2.tum")
-    bag_path = U_DIR / "bags/blindwave/data.bag"
+    gt = np.loadtxt(U_DIR / "bags/blindstop/gt.tum")
+    v0_tum = np.loadtxt(U_DIR / "run/blindstop/vanilla/V0.tum")
+    x2_tum = np.loadtxt(U_DIR / "run/blindstop/x6eval/X4.tum")
+    bag_path = U_DIR / "bags/blindstop/data.bag"
 
-    tb, pb, gb, err_b, _ = interp_gt(b_tum, gt)
+    tb, pb, gb, err_b, _ = interp_gt(v0_tum, gt)
     tx, px, gx, err_x, errz_x = interp_gt(x2_tum, gt)
     t_total = min(tb[-1], tx[-1])
 
@@ -192,7 +192,7 @@ def render_demo1():
             scans_ts.append(ts)
             scans_pts_b.append(pts)
 
-    # Transform scans into world frame using real Baseline & Eq-LIO+ poses
+    # Transform scans into world frame using real Vanilla FAST-LIO2 & Eq-LIO+ poses
     def transform_scans(tum):
         ts_t = tum[:, 0]
         p0 = tum[0, 1:4]
@@ -207,7 +207,7 @@ def render_demo1():
             out_pts.append((pts @ R.T) + pw)
         return np.array(out_t), out_pts
 
-    st_b, sp_b = transform_scans(b_tum)
+    st_b, sp_b = transform_scans(v0_tum)
     st_x, sp_x = transform_scans(x2_tum)
 
     n_frames = 88
@@ -235,8 +235,8 @@ def render_demo1():
             zone_str, zone_col = "ZONE C: Terminal Room", "#34D399"
 
         fig.suptitle(
-            "Gazebo 105 m Degenerate Corridor: Real-Time 3D Mapping — Original Baseline vs. Eq-LIO+ (X2)",
-            fontsize=13.5, fontweight="bold", color=TEXT_MAIN, y=0.968,
+            "Gazebo 105 m Degenerate Corridor (blindstop): Real-Time 3D Mapping — Vanilla FAST-LIO2 vs. Eq-LIO+ (X2)",
+            fontsize=13.0, fontweight="bold", color=TEXT_MAIN, y=0.968,
         )
         fig.text(
             0.06, 0.912,
@@ -245,12 +245,12 @@ def render_demo1():
         )
         fig.text(
             0.97, 0.912,
-            f"Baseline 3D Err: {err_b[ib]:5.2f} m   vs.   Eq-LIO+ 3D Err: {err_x[ix]*100:4.1f} cm  (Z: {errz_x[ix]*1000:3.1f} mm)",
+            f"Vanilla FAST-LIO2 Err: {err_b[ib]:5.2f} m   vs.   Eq-LIO+ Err: {err_x[ix]*100:4.1f} cm  (Z: {errz_x[ix]*1000:3.1f} mm)",
             fontsize=10.2, fontweight="bold", ha="right",
             color=C_X2 if err_x[ix] < 0.25 else C_R1,
         )
 
-        # --- Top Panel: Baseline ---
+        # --- Top Panel: Vanilla FAST-LIO2 ---
         ax = axes[0]
         draw_world_outline(ax, boxes, cyls, ec="#475569", alpha=0.85, lw=0.95)
         kb = int(np.searchsorted(st_b, t_now, side="right"))
@@ -263,22 +263,22 @@ def render_demo1():
             cur_p = sp_b[kb - 1]
             ax.scatter(cur_p[:, 0], cur_p[:, 1], c="#FCA5A5", s=2.2, alpha=0.85, rasterized=True)
         ax.plot(gb[: ib + 1, 0], gb[: ib + 1, 1], color=C_GT, lw=1.2, ls="--", alpha=0.75, label="Ground Truth")
-        ax.plot(pb[: ib + 1, 0], pb[: ib + 1, 1], color=C_B, lw=2.2, label="Original FAST-LIO2 Baseline")
+        ax.plot(pb[: ib + 1, 0], pb[: ib + 1, 1], color=C_B, lw=2.2, label="FAST-LIO2 (Official Open-Source Vanilla)")
         ax.scatter([pb[ib, 0]], [pb[ib, 1]], c="#EF4444", edgecolors="white", s=55, zorder=6)
-        ax.set_xlim(-14, 166)
+        ax.set_xlim(-14, 160)
         ax.set_ylim(-10.5, 29.5)
         ax.set_aspect("equal", adjustable="box")
         ax.set_ylabel("Y [m]", fontsize=9.5)
         ax.set_title(
-            f"(a) Original FAST-LIO2 Baseline  —  Live 3D Error: {err_b[ib]:.2f} m  (Full Run APE RMSE: 20.73 m, Zone C Shifted +34.5 m)",
+            f"(a) FAST-LIO2 (Vanilla)  —  Live 3D Error: {err_b[ib]:.2f} m  (Full Run APE RMSE: 18.06 m, Zone C Shifted +27.95 m)",
             fontsize=10.3, fontweight="bold", color="#FCA5A5", loc="left", pad=5,
         )
         ax.legend(loc="lower right", facecolor="#1E293B", edgecolor="#475569", fontsize=8.5, framealpha=0.9)
         ax.grid(True)
         if t_now > 155:
             ax.annotate(
-                "Severe corridor slippage!\nZone C shifted +34.5 m & ghosted",
-                xy=(pb[ib, 0], pb[ib, 1]), xytext=(52, 18.5),
+                "Severe corridor slippage!\nZone C shifted +27.95 m & ghosted",
+                xy=(pb[ib, 0], pb[ib, 1]), xytext=(48, 18.5),
                 arrowprops=dict(arrowstyle="->", color="#F87171", lw=1.8),
                 fontsize=9.0, fontweight="bold", color="#FEE2E2",
                 bbox=dict(boxstyle="round,pad=0.32", fc="#7F1D1D", ec="#EF4444", alpha=0.92),
@@ -299,21 +299,21 @@ def render_demo1():
         ax.plot(gx[: ix + 1, 0], gx[: ix + 1, 1], color=C_GT, lw=1.1, ls="--", alpha=0.70, label="Ground Truth (overlapped)")
         ax.plot(px[: ix + 1, 0], px[: ix + 1, 1], color=C_X2, lw=2.3, label="Eq-LIO+ (X2, Ours — Raw ESKF Pose)")
         ax.scatter([px[ix, 0]], [px[ix, 1]], c="#10B981", edgecolors="white", s=55, zorder=6)
-        ax.set_xlim(-14, 166)
+        ax.set_xlim(-14, 160)
         ax.set_ylim(-10.5, 29.5)
         ax.set_aspect("equal", adjustable="box")
         ax.set_xlabel("X [m]  (105 m Parallel Featureless Corridor along X-Axis)", fontsize=9.5)
         ax.set_ylabel("Y [m]", fontsize=9.5)
         ax.set_title(
-            f"(b) Eq-LIO+ (X2, Ours)  —  Live 3D Error: {err_x[ix]*100:.1f} cm  (Full Run APE RMSE: 0.077 m, End Err: 2.1 cm, Z RMSE: 1.6 mm)",
+            f"(b) Eq-LIO+ (X2, Ours)  —  Live 3D Error: {err_x[ix]*100:.1f} cm  (Full Run APE RMSE: 0.057 m, End Err: 7.4 cm, Z RMSE: 1.5 mm)",
             fontsize=10.3, fontweight="bold", color="#6EE7B7", loc="left", pad=5,
         )
         ax.legend(loc="lower right", facecolor="#1E293B", edgecolor="#475569", fontsize=8.5, framealpha=0.9)
         ax.grid(True)
         if t_now > 155:
             ax.annotate(
-                "Crisp, ghost-free 3D map!\nAligns to SDF within 2.1 cm (-99.6%)",
-                xy=(px[ix, 0], px[ix, 1]), xytext=(52, 18.5),
+                "Crisp, ghost-free 3D map!\nAligns to SDF within 7.4 cm (-99.68%)",
+                xy=(px[ix, 0], px[ix, 1]), xytext=(48, 18.5),
                 arrowprops=dict(arrowstyle="->", color="#34D399", lw=1.8),
                 fontsize=9.0, fontweight="bold", color="#D1FAE5",
                 bbox=dict(boxstyle="round,pad=0.32", fc="#064E3B", ec="#10B981", alpha=0.92),
@@ -334,17 +334,19 @@ def render_demo2():
         f.unlink()
 
     gt_s = np.loadtxt(U_DIR / "bags/blindwave_slope/gt.tum")
+    v0_s = np.loadtxt(U_DIR / "run/blindwave_slope/vanilla/V0.tum")
     r1_s = np.loadtxt(U_DIR / "run/blindwave_slope/x2final/R1.tum")
-    x2_s = np.loadtxt(U_DIR / "run/blindwave_slope/x2v3/X2.tum")
+    x2_s = np.loadtxt(U_DIR / "run/blindwave_slope/x6eval/X4.tum")
 
     gt_t = np.loadtxt(U_DIR / "bags/blindwave_tall/gt.tum")
-    b_t = np.loadtxt(U_DIR / "run/blindwave_tall/tdev1/B.tum")
+    v0_t = np.loadtxt(U_DIR / "run/blindwave_tall/vanilla/V0.tum")
     r1_t = np.loadtxt(U_DIR / "run/blindwave_tall/x2final/R1.tum")
-    x2_t = np.loadtxt(U_DIR / "run/blindwave_tall/x2v3/X2.tum")
+    x2_t = np.loadtxt(U_DIR / "run/blindwave_tall/x6eval/X4.tum")
 
+    tv0_s, pv0_s, _, ev0_s, _ = interp_gt(v0_s, gt_s)
     tr1_s, pr1_s, gr1_s, er1_s, _ = interp_gt(r1_s, gt_s)
     tx2_s, px2_s, gx2_s, ex2_s, ezx2_s = interp_gt(x2_s, gt_s)
-    tb_t, _, _, eb_t, _ = interp_gt(b_t, gt_t)
+    tv0_t, _, _, ev0_t, _ = interp_gt(v0_t, gt_t)
     tr1_t, _, _, er1_t, _ = interp_gt(r1_t, gt_t)
     tx2_t, _, _, ex2_t, _ = interp_gt(x2_t, gt_t)
 
@@ -355,10 +357,11 @@ def render_demo2():
         return pts[:, 0] * ct - pts[:, 2] * st, pts[:, 0] * st + pts[:, 2] * ct
 
     gx_p, gz_p = to_gravity_xz(gx2_s)
+    v0x_p, v0z_p = to_gravity_xz(pv0_s)
     r1x_p, r1z_p = to_gravity_xz(pr1_s)
     x2x_p, x2z_p = to_gravity_xz(px2_s)
 
-    t_total = min(tr1_s[-1], tx2_s[-1], tb_t[-1], tx2_t[-1])
+    t_total = min(tv0_s[-1], tr1_s[-1], tx2_s[-1], tv0_t[-1], tx2_t[-1])
     n_frames = 86
     t_schedule = np.concatenate([
         np.linspace(2.0, t_total, n_frames - 14),
@@ -369,9 +372,10 @@ def render_demo2():
         fig, axes = plt.subplots(1, 2, figsize=(12.8, 6.0), dpi=100, facecolor=BG_DARK, gridspec_kw={"width_ratios": [1.08, 1.0]})
         fig.subplots_adjust(left=0.065, right=0.975, top=0.84, bottom=0.11, wspace=0.22)
 
+        iv0s = max(1, min(int(np.searchsorted(tv0_s, t_now, side="right")) - 1, len(tv0_s) - 1))
         ir1s = max(1, min(int(np.searchsorted(tr1_s, t_now, side="right")) - 1, len(tr1_s) - 1))
         ix2s = max(1, min(int(np.searchsorted(tx2_s, t_now, side="right")) - 1, len(tx2_s) - 1))
-        ibt = max(1, min(int(np.searchsorted(tb_t, t_now, side="right")) - 1, len(tb_t) - 1))
+        iv0t = max(1, min(int(np.searchsorted(tv0_t, t_now, side="right")) - 1, len(tv0_t) - 1))
         ir1t = max(1, min(int(np.searchsorted(tr1_t, t_now, side="right")) - 1, len(tr1_t) - 1))
         ix2t = max(1, min(int(np.searchsorted(tx2_t, t_now, side="right")) - 1, len(tx2_t) - 1))
 
@@ -381,8 +385,8 @@ def render_demo2():
         )
         fig.text(
             0.50, 0.90,
-            f"t = {t_now:5.1f} s   |   4° Ramp Eq-LIO (R1): {er1_s[ir1s]:6.1f} m  vs.  Eq-LIO+ (X2): {ex2_s[ix2s]:4.2f} m   |   +0.35 m Tall Eq-LIO+: {ex2_t[ix2t]*100:4.1f} cm",
-            fontsize=10.0, fontweight="bold", ha="center", color=C_X2,
+            f"t = {t_now:5.1f} s  |  4° Ramp Vanilla: {ev0_s[iv0s]:4.2f} m · Eq-LIO: {er1_s[ir1s]:6.1f} m · Eq-LIO+: {ex2_s[ix2s]:4.2f} m  |  +0.35 m Tall Eq-LIO+: {ex2_t[ix2t]*100:4.1f} cm",
+            fontsize=9.6, fontweight="bold", ha="center", color=C_X2,
         )
 
         # Left Panel: Gravity-Aligned Side-View X-Z Elevation Profile on 4-deg Ramp
@@ -392,31 +396,33 @@ def render_demo2():
         ax.fill_between(ramp_x, -2.0, ramp_z, color="#1E293B", alpha=0.55, zorder=1)
         ax.plot(ramp_x, ramp_z, color="#475569", lw=1.2, ls=":", alpha=0.85, zorder=2)
         ax.plot(gx_p[: ix2s + 1], gz_p[: ix2s + 1], color=C_GT, lw=2.5, ls="--", label="True 4° Ramp Profile (+7.3 m climb)", zorder=3)
-        ax.plot(r1x_p[: ir1s + 1], r1z_p[: ir1s + 1], color=C_R1, lw=2.1, alpha=0.92, label=f"Eq-LIO / R1 (Diverges: {er1_s[ir1s]:.1f} m)", zorder=4)
-        ax.plot(x2x_p[: ix2s + 1], x2z_p[: ix2s + 1], color=C_X2, lw=2.6, label=f"Eq-LIO+ / X2 (Gravity-Comp.: {ex2_s[ix2s]:.2f} m)", zorder=5)
-        ax.scatter([x2x_p[ix2s]], [x2z_p[ix2s]], c="#10B981", edgecolors="white", s=65, zorder=7)
+        ax.plot(v0x_p[: iv0s + 1], v0z_p[: iv0s + 1], color=C_B, lw=1.9, ls=":", alpha=0.90, label=f"FAST-LIO2 Vanilla (Slips: {ev0_s[iv0s]:.2f} m)", zorder=4)
+        ax.plot(r1x_p[: ir1s + 1], r1z_p[: ir1s + 1], color=C_R1, lw=2.0, alpha=0.90, label=f"Eq-LIO / R1 (Diverges: {er1_s[ir1s]:.1f} m)", zorder=5)
+        ax.plot(x2x_p[: ix2s + 1], x2z_p[: ix2s + 1], color=C_X2, lw=2.6, label=f"Eq-LIO+ / X2 (Gravity-Comp.: {ex2_s[ix2s]:.2f} m)", zorder=6)
+        ax.scatter([x2x_p[ix2s]], [x2z_p[ix2s]], c="#10B981", edgecolors="white", s=65, zorder=8)
+        ax.scatter([v0x_p[iv0s]], [v0z_p[iv0s]], c="#EF4444", edgecolors="white", s=44, zorder=7)
         if -10 <= r1x_p[ir1s] <= 145 and -2.0 <= r1z_p[ir1s] <= 11.2:
-            ax.scatter([r1x_p[ir1s]], [r1z_p[ir1s]], c=C_R1, edgecolors="white", s=52, zorder=6)
+            ax.scatter([r1x_p[ir1s]], [r1z_p[ir1s]], c=C_R1, edgecolors="white", s=50, zorder=7)
         else:
             ax.text(
-                0.46, 0.80,
+                0.45, 0.80,
                 f"Eq-LIO (R1) BLEW UP OFF-SCALE!\nUncompensated g·sin(4°) = 0.68 m/s²\nLive 3D Error = {er1_s[ir1s]:.0f} m (RMSE: 1,212 m)",
                 transform=ax.transAxes, ha="center", va="center",
-                fontsize=9.0, fontweight="bold", color="#FEF3C7",
+                fontsize=8.8, fontweight="bold", color="#FEF3C7",
                 bbox=dict(boxstyle="round,pad=0.35", fc="#78350F", ec="#F59E0B", alpha=0.93),
             )
-        ax.text(84, 1.8, "4° Uphill Ramp\n(+7.3 m Vertical Climb)", fontsize=8.8, fontweight="bold", color="#94A3B8", ha="center")
+        ax.text(88, 1.8, "4° Uphill Ramp\n(+7.3 m Vertical Climb)", fontsize=8.8, fontweight="bold", color="#94A3B8", ha="center")
         ax.set_xlim(-8, 138)
         ax.set_ylim(-1.6, 11.4)
         ax.set_xlabel("Horizontal Distance along Corridor [m]", fontsize=9.8)
         ax.set_ylabel("Physical Elevation Z [m]  (Gravity-Aligned)", fontsize=9.8)
         ax.set_title("(a) 4° Ramp Side-View Elevation Profile (blindwave_slope)", fontsize=10.5, fontweight="bold", color="#6EE7B7", pad=7)
-        ax.legend(loc="lower right", facecolor="#1E293B", edgecolor="#475569", fontsize=8.3, framealpha=0.94)
+        ax.legend(loc="lower right", facecolor="#1E293B", edgecolor="#475569", fontsize=8.0, framealpha=0.94)
         ax.grid(True)
 
         # Right Panel: Live Log-Error Race (Tall LiDAR + 4-deg Ramp)
         ax = axes[1]
-        ax.plot(tb_t[: ibt + 1], np.maximum(eb_t[: ibt + 1], 1e-3), color=C_B, lw=1.8, ls=":", label=f"Baseline (+0.35m Tall: {eb_t[ibt]:.1f} m)")
+        ax.plot(tv0_t[: iv0t + 1], np.maximum(ev0_t[: iv0t + 1], 1e-3), color=C_B, lw=1.9, ls=":", label=f"FAST-LIO2 Vanilla (+0.35m Tall: {ev0_t[iv0t]:.2f} m)")
         ax.plot(tr1_s[: ir1s + 1], np.maximum(er1_s[: ir1s + 1], 1e-3), color="#FB923C", lw=2.0, ls="--", label=f"Eq-LIO (4° Ramp: {er1_s[ir1s]:.1f} m)")
         ax.plot(tr1_t[: ir1t + 1], np.maximum(er1_t[: ir1t + 1], 1e-3), color=C_R1, lw=1.9, label=f"Eq-LIO (+0.35m Tall: {er1_t[ir1t]:.2f} m)")
         ax.plot(tx2_s[: ix2s + 1], np.maximum(ex2_s[: ix2s + 1], 1e-3), color=C_RL, lw=2.3, ls="--", label=f"Eq-LIO+ (4° Ramp: {ex2_s[ix2s]:.2f} m)")
@@ -426,8 +432,8 @@ def render_demo2():
         ax.set_ylim(0.005, 6500)
         ax.set_xlabel("Time [s]", fontsize=9.8)
         ax.set_ylabel("Instantaneous 3D Error [m] (log scale)", fontsize=9.8)
-        ax.set_title("(b) Live Error Evolution: -98.4% (Tall) & -99.96% (4° Ramp)", fontsize=10.5, fontweight="bold", color="#93C5FD", pad=7)
-        ax.legend(loc="upper left", facecolor="#1E293B", edgecolor="#475569", fontsize=8.2, framealpha=0.94)
+        ax.set_title("(b) Live Error Evolution: -98.7% (Tall) & -92.2% (4° Ramp vs Vanilla)", fontsize=10.0, fontweight="bold", color="#93C5FD", pad=7)
+        ax.legend(loc="upper left", facecolor="#1E293B", edgecolor="#475569", fontsize=8.0, framealpha=0.94)
         ax.grid(True)
 
         fig.savefig(out_dir / f"{fi:04d}.png", dpi=100, facecolor=BG_DARK)
@@ -544,7 +550,12 @@ def render_demo3():
 
 
 if __name__ == "__main__":
-    render_demo1()
-    render_demo2()
-    render_demo3()
-    print("ALL 3 DEMO FRAME SEQUENCES RENDERED SUCCESSFULLY!")
+    import sys
+    targets = set(sys.argv[1:]) if len(sys.argv) > 1 else {"demo1", "demo2", "demo3"}
+    if "demo1" in targets:
+        render_demo1()
+    if "demo2" in targets:
+        render_demo2()
+    if "demo3" in targets:
+        render_demo3()
+    print("DEMO FRAME SEQUENCES RENDERED SUCCESSFULLY:", sorted(targets))

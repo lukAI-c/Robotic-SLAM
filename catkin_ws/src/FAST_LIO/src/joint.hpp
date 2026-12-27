@@ -17,14 +17,17 @@ struct Joint {
    Eigen::SelfAdjointEigenSolver<M> e;e.computeDirect(A);
    if(e.info()!=Eigen::Success)return false;
    V l=e.eigenvalues();M E=e.eigenvectors();
-   if(l(1)<1e-5||l(0)>.5*l(1))return false;
+   const double flat_lim = x_any ? 0.15 : 0.5;
+   if(l(1)<1e-5||l(0)>flat_lim*l(1))return false;
    V n=E.col(0);
    for(auto&p:ps) if(std::abs(n.dot(V(p.x,p.y,p.z)-c))>.1)return false;
    V a=E.transpose()*(q-c);
    double var=std::max(.0001,l(0));
    double lever=1.;
    for(int j=1;j<3;j++)lever+=a(j)*a(j)*l(j)/std::pow(l(j)-l(0),2);
+   if(x_any) lever = std::min(lever, 8.0);
    weight=std::sqrt(.001/(.001+var*(1.+lever/ps.size())));
+   if(x_any) weight = std::max(0.50, weight);
    eq.head<3>()=n.cast<float>();eq(3)=-n.dot(c);
    return true;
  }
