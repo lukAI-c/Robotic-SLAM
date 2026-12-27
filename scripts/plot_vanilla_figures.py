@@ -4,7 +4,7 @@ open-source Vanilla FAST-LIO2 (hku-mars/FAST_LIO, degeneracy/enable=false, 1000 
   - fig_gazebo_scene_and_3d_mapping.png (Fig 3.1: blindstop Vanilla V0 vs Eq-LIO+ X2)
   - fig1_gazebo_corridor_comparison.png (Fig 4.2: 5 Gazebo corridors + blindstop/stdmix curves)
   - fig5_generalized_degeneracy_stress_test.png (Fig 4.3: Tall + 4-deg Ramp + KITTI regressions eliminated)
-  - fig3_ablation_and_cross_platform.png (Fig 4.5: KITTI 8-seq ablation vs Vanilla=1.000 & NTU VIRAL UAV)
+  - fig3_ablation_and_cross_platform.png (Fig 4.5: KITTI 8-seq ablation vs FAST-LIO2=1.000 & NTU VIRAL UAV)
   - fig2_kitti_real_world_comparison.png (Fig 4.4: optional --with-fig2 once n5full & n10 finish)
 """
 from __future__ import annotations
@@ -46,9 +46,9 @@ OUT_DIR.mkdir(parents=True, exist_ok=True)
 WORLD_FILE = Path("/workspace/Robotic-SLAM-R1/catkin_ws/src/hw3_sim/worlds/degenerate_corridor.world")
 
 C_V0 = "#DC2626"  # FAST-LIO2 (Official Vanilla)
-C_U2 = "#2563EB"  # Uncert-LIO (U2)
-C_R1 = "#D97706"  # Eq-LIO (R1)
-C_X2 = "#059669"  # Eq-LIO+ (X2, Final)
+C_U2 = "#2563EB"  # Uncert-LIO (Abl. 1)
+C_R1 = "#D97706"  # Eq-LIO (Abl. 2)
+C_X2 = "#059669"  # Eq-LIO+ (Full)
 
 
 def parse_world_geometry():
@@ -163,7 +163,7 @@ def make_fig_sim_and_3d_map():
 
     fig, axes = plt.subplots(3, 1, figsize=(13.5, 9.5), gridspec_kw={"height_ratios": [1.0, 1.05, 1.05]})
     fig.suptitle(
-        "Gazebo 105 m Degenerate Corridor & Real 3D Point Cloud Mapping: Vanilla FAST-LIO2 vs. Eq-LIO+ (blindstop)",
+        "Gazebo 105 m Degenerate Corridor & Real 3D Point Cloud Mapping: FAST-LIO2 vs. Eq-LIO+ (blindstop)",
         fontsize=12.2, fontweight="bold", y=0.995,
     )
 
@@ -198,7 +198,7 @@ def make_fig_sim_and_3d_map():
     ax = axes[1]
     draw_world_outline(ax, boxes, cyls, fc="none", ec="#9CA3AF", alpha=0.85, lw=0.9, fill=False)
     ax.scatter(pts_V0[:, 0], pts_V0[:, 1], c=pts_V0[:, 2], cmap="inferno", s=0.55, alpha=0.55, vmin=-0.2, vmax=2.6, rasterized=True)
-    ax.plot(v0_xyz[:, 0], v0_xyz[:, 1], color=C_V0, lw=1.9, label="FAST-LIO2 Vanilla (APE RMSE = 18.06 m, End Error = 27.95 m)")
+    ax.plot(v0_xyz[:, 0], v0_xyz[:, 1], color=C_V0, lw=1.9, label="FAST-LIO2 (APE RMSE = 18.06 m, End Error = 27.95 m)")
     ax.plot(gt_xyz[:, 0], gt_xyz[:, 1], color="#111827", lw=1.1, ls="--", label="Ground Truth")
     ax.annotate(
         "Severe corridor slippage:\nZone C shifted by +27.95 m\n& walls heavily ghosted",
@@ -210,7 +210,7 @@ def make_fig_sim_and_3d_map():
     ax.set_xlim(-14, 160); ax.set_ylim(-11, 31)
     ax.set_aspect("equal", adjustable="box")
     ax.set_ylabel("Y [m]")
-    ax.set_title("(b) FAST-LIO2 (Official Open-Source Vanilla) 3D Point Cloud Map (Gray Outline = True SDF Walls)")
+    ax.set_title("(b) FAST-LIO2 3D Point Cloud Map (Gray Outline = True SDF Walls)")
     ax.legend(loc="lower center", ncol=2, framealpha=0.92)
 
     # Panel (c): Eq-LIO+ (X2)
@@ -220,7 +220,7 @@ def make_fig_sim_and_3d_map():
     ax.plot(x2_xyz[:, 0], x2_xyz[:, 1], color=C_X2, lw=1.9, label="Eq-LIO+ (X2, Ours: APE RMSE = 0.057 m, End Error = 7.4 cm, Z = 1.5 mm)")
     ax.plot(gt_xyz[:, 0], gt_xyz[:, 1], color="#111827", lw=1.0, ls="--", alpha=0.75, label="Ground Truth (overlapped)")
     ax.annotate(
-        "Crisp, ghost-free 3D map!\nAligns to SDF within 7.4 cm\n(-99.68% vs Vanilla FAST-LIO2)",
+        "Crisp, ghost-free 3D map!\nAligns to SDF within 7.4 cm\n(-99.68% vs FAST-LIO2)",
         xy=(114.4, 18.0), xytext=(42, 18.5),
         arrowprops=dict(arrowstyle="->", color="#065F46", lw=1.5),
         fontsize=8.6, fontweight="bold", color="#065F46",
@@ -243,12 +243,12 @@ def make_fig_sim_and_3d_map():
 
 
 # ==============================================================================
-# FIG 4.2 (fig1): Gazebo 5 Standard Corridors (4 Clean Methods vs Vanilla FAST-LIO2)
+# FIG 4.2 (fig1): Gazebo 5 Standard Corridors (4 Clean Methods vs FAST-LIO2)
 # ==============================================================================
 def make_fig1():
     fig, axes = plt.subplots(1, 3, figsize=(16.8, 4.7))
     fig.suptitle(
-        "Gazebo 105 m Degenerate Corridor Benchmark (5 Scenarios): Official Vanilla FAST-LIO2 vs. Eq-LIO+ (X2)",
+        "Gazebo 105 m Degenerate Corridor Benchmark (5 Scenarios): Official FAST-LIO2 vs. Eq-LIO+ (X2)",
         fontsize=12.2, fontweight="bold", y=1.03,
     )
 
@@ -260,14 +260,14 @@ def make_fig1():
     vX2 = [0.0381, 0.0221, 0.0570, 0.0776, 0.1303]
 
     x = np.arange(len(seqs)); w = 0.20
-    b1 = ax.bar(x - 1.5 * w, vV0, w, label="FAST-LIO2 (Vanilla)", color=C_V0, alpha=0.88)
-    ax.bar(x - 0.5 * w, vU2, w, label="Uncert-LIO (U2)", color=C_U2, alpha=0.85)
-    ax.bar(x + 0.5 * w, vR1, w, label="Eq-LIO (R1)", color=C_R1, alpha=0.85)
-    b4 = ax.bar(x + 1.5 * w, vX2, w, label="Eq-LIO+ (X2, Final)", color=C_X2, alpha=0.95)
+    b1 = ax.bar(x - 1.5 * w, vV0, w, label="FAST-LIO2", color=C_V0, alpha=0.88)
+    ax.bar(x - 0.5 * w, vU2, w, label="Uncert-LIO (Abl. 1)", color=C_U2, alpha=0.85)
+    ax.bar(x + 0.5 * w, vR1, w, label="Eq-LIO (Abl. 2)", color=C_R1, alpha=0.85)
+    b4 = ax.bar(x + 1.5 * w, vX2, w, label="Eq-LIO+ (Full)", color=C_X2, alpha=0.95)
     ax.set_yscale("log"); ax.set_ylim(0.008, 180)
     ax.set_xticks(x); ax.set_xticklabels(seqs)
     ax.set_ylabel("3D Trajectory APE RMSE [m] (log)")
-    ax.set_title("(a) 5-Scenario APE RMSE (-98.6% to -99.7% vs Vanilla)")
+    ax.set_title("(a) 5-Scenario APE RMSE (-98.6% to -99.7% vs FAST-LIO2)")
     ax.legend(loc="upper left", ncol=2, framealpha=0.92, fontsize=7.6)
     for bar in b1:
         h = bar.get_height()
@@ -282,7 +282,7 @@ def make_fig1():
     tv, ev, _ = gz_err_curve(U_DIR / "bags/blindstop/gt.tum", U_DIR / "run/blindstop/vanilla/V0.tum")
     tx, ex, zx = gz_err_curve(U_DIR / "bags/blindstop/gt.tum", U_DIR / "run/blindstop/x6eval/X4.tum")
     ax = axes[1]
-    ax.plot(tv, np.maximum(ev, 1e-3), color=C_V0, lw=1.8, label="FAST-LIO2 Vanilla (18.06 m)")
+    ax.plot(tv, np.maximum(ev, 1e-3), color=C_V0, lw=1.8, label="FAST-LIO2 (18.06 m)")
     ax.plot(tx, np.maximum(ex, 1e-3), color=C_X2, lw=2.0, label="Eq-LIO+ 3D Err (0.057 m)")
     ax.plot(tx, np.maximum(zx, 1e-4), color="#0EA5E9", lw=1.4, ls="--", label="Eq-LIO+ Z Err (1.5 mm)")
     ax.set_yscale("log"); ax.set_ylim(5e-4, 80)
@@ -294,7 +294,7 @@ def make_fig1():
     tv2, ev2, _ = gz_err_curve(U_DIR / "newbags/stdmix/gt.tum", U_DIR / "run/stdmix/vanilla/V0.tum")
     tx2, ex2, zx2 = gz_err_curve(U_DIR / "newbags/stdmix/gt.tum", U_DIR / "run/stdmix/x6eval/X4.tum")
     ax = axes[2]
-    ax.plot(tv2, np.maximum(ev2, 1e-3), color=C_V0, lw=1.8, label="FAST-LIO2 Vanilla (16.20 m)")
+    ax.plot(tv2, np.maximum(ev2, 1e-3), color=C_V0, lw=1.8, label="FAST-LIO2 (16.20 m)")
     ax.plot(tx2, np.maximum(ex2, 1e-3), color=C_X2, lw=2.0, label="Eq-LIO+ 3D Err (0.130 m)")
     ax.plot(tx2, np.maximum(zx2, 1e-4), color="#0EA5E9", lw=1.4, ls="--", label="Eq-LIO+ Z Err (1.3 mm)")
     ax.set_yscale("log"); ax.set_ylim(5e-4, 80)
@@ -328,10 +328,10 @@ def make_fig5():
     v_X2 = [0.0776, 0.0777, 0.4235, 0.2485]
 
     x = np.arange(len(scenes)); w = 0.19
-    b1 = ax.bar(x - 1.5 * w, v_V0, w, label="FAST-LIO2 (Vanilla)", color=C_V0, alpha=0.88)
-    ax.bar(x - 0.5 * w, v_U2, w, label="Uncert-LIO (U2)", color=C_U2, alpha=0.85)
-    b3 = ax.bar(x + 0.5 * w, v_R1, w, label="Eq-LIO (R1)", color=C_R1, alpha=0.85)
-    b4 = ax.bar(x + 1.5 * w, v_X2, w, label="Eq-LIO+ (X2, Final)", color=C_X2, alpha=0.95)
+    b1 = ax.bar(x - 1.5 * w, v_V0, w, label="FAST-LIO2", color=C_V0, alpha=0.88)
+    ax.bar(x - 0.5 * w, v_U2, w, label="Uncert-LIO (Abl. 1)", color=C_U2, alpha=0.85)
+    b3 = ax.bar(x + 0.5 * w, v_R1, w, label="Eq-LIO (Abl. 2)", color=C_R1, alpha=0.85)
+    b4 = ax.bar(x + 1.5 * w, v_X2, w, label="Eq-LIO+ (Full)", color=C_X2, alpha=0.95)
     ax.set_yscale("log"); ax.set_ylim(0.03, 30000)
     ax.set_xticks(x); ax.set_xticklabels(scenes)
     ax.set_ylabel("3D Trajectory APE RMSE [m] (log scale)")
@@ -363,7 +363,7 @@ def make_fig5():
     _, e_r1_slp, _  = gz_err_curve(U_DIR / "bags/blindwave_tall_slope/gt.tum", U_DIR / "run/blindwave_tall_slope/x2final/R1.tum")
     _, e_x2_slp, _  = gz_err_curve(U_DIR / "bags/blindwave_tall_slope/gt.tum", U_DIR / "run/blindwave_tall_slope/x6eval/X4.tum")
 
-    ax.plot(t, np.maximum(e_v0_tall, 1e-3), color=C_V0, lw=1.7, ls=":", label="FAST-LIO2 Vanilla (Tall, 5.97 m)")
+    ax.plot(t, np.maximum(e_v0_tall, 1e-3), color=C_V0, lw=1.7, ls=":", label="FAST-LIO2 (Tall, 5.97 m)")
     ax.plot(t, np.maximum(e_r1_slp, 1e-3),  color="#B45309", lw=1.6, ls="--", label="Eq-LIO (Tall+4° Ramp, 72.7 m)")
     ax.plot(t, np.maximum(e_r1_tall, 1e-3), color=C_R1, lw=1.6, ls="-", label="Eq-LIO (Tall, 4.88 m)")
     ax.plot(t, np.maximum(e_x2_slp, 1e-3),  color="#0D9488", lw=2.0, ls="--", label="Eq-LIO+ (Tall+4° Ramp, 0.25 m)")
@@ -382,24 +382,24 @@ def make_fig5():
     kx2 = [0.2373, 0.6153, 0.6636, 2.1205]
 
     xk = np.arange(len(kseqs)); wk = 0.20
-    ax.bar(xk - 1.5 * wk, kv0, wk, label="FAST-LIO2 (Vanilla)", color=C_V0, alpha=0.88)
-    ax.bar(xk - 0.5 * wk, ku2, wk, label="Uncert-LIO (U2)", color=C_U2, alpha=0.85)
-    ax.bar(xk + 0.5 * wk, kr1, wk, label="Eq-LIO (R1)", color=C_R1, alpha=0.85)
-    k4 = ax.bar(xk + 1.5 * wk, kx2, wk, label="Eq-LIO+ (X2, Final)", color=C_X2, alpha=0.95)
+    ax.bar(xk - 1.5 * wk, kv0, wk, label="FAST-LIO2", color=C_V0, alpha=0.88)
+    ax.bar(xk - 0.5 * wk, ku2, wk, label="Uncert-LIO (Abl. 1)", color=C_U2, alpha=0.85)
+    ax.bar(xk + 0.5 * wk, kr1, wk, label="Eq-LIO (Abl. 2)", color=C_R1, alpha=0.85)
+    k4 = ax.bar(xk + 1.5 * wk, kx2, wk, label="Eq-LIO+ (Full)", color=C_X2, alpha=0.95)
     ax.set_ylim(0, 2.95)
     ax.set_xticks(xk); ax.set_xticklabels(kseqs)
     ax.set_ylabel("SE(3)-Aligned ATE RMSE [m]")
-    ax.set_title("(c) KITTI Regressions Eliminated (Beats Vanilla Geomean)")
+    ax.set_title("(c) KITTI Regressions Eliminated (Beats FAST-LIO2 Geomean)")
     ax.legend(loc="upper left", ncol=2, framealpha=0.92, fontsize=7.4)
 
     for idx, bar in enumerate(k4):
         h = bar.get_height()
         ax.text(bar.get_x() + bar.get_width() / 2, h + 0.04, f"{h:.2f}",
                 ha="center", va="bottom", fontsize=7.4, fontweight="bold", color="#065F46")
-    ax.annotate("-9.5% vs V0\n-61.4% vs R1", xy=(0 + 1.5 * wk, kx2[0] + 0.16), xytext=(0.35, 1.15),
+    ax.annotate("-9.5% vs FAST-LIO2\n-61.4% vs Abl. 2", xy=(0 + 1.5 * wk, kx2[0] + 0.16), xytext=(0.35, 1.15),
                 arrowprops=dict(arrowstyle="->", color="#065F46", lw=1.2),
                 fontsize=7.6, fontweight="bold", color="#065F46", ha="center")
-    ax.annotate("-61.0% vs R1\n(Matches V0)", xy=(1 + 1.5 * wk, kx2[1] + 0.16), xytext=(1.32, 1.88),
+    ax.annotate("-61.0% vs Abl. 2\n(Matches FAST-LIO2)", xy=(1 + 1.5 * wk, kx2[1] + 0.16), xytext=(1.32, 1.88),
                 arrowprops=dict(arrowstyle="->", color="#065F46", lw=1.2),
                 fontsize=7.6, fontweight="bold", color="#065F46", ha="center")
 
@@ -416,7 +416,7 @@ def make_fig5():
 def make_fig3():
     fig, axes = plt.subplots(1, 2, figsize=(13.8, 4.7))
     fig.suptitle(
-        "Front-End Ablation vs. Official Vanilla FAST-LIO2 (KITTI 8-Seq) & Aerial UAV Safety (NTU VIRAL)",
+        "Front-End Ablation vs. FAST-LIO2 (KITTI 8-Seq) & Aerial UAV Safety (NTU VIRAL)",
         fontsize=11.8, fontweight="bold", y=1.03,
     )
 
@@ -429,15 +429,15 @@ def make_fig3():
     x2_v = [0.9845, 0.9953]
 
     x = np.arange(len(metrics_lbl)); w = 0.19
-    b0 = ax.bar(x - 1.5 * w, v0_v, w, label="FAST-LIO2 (Vanilla, Ref=1.00)", color=C_V0, alpha=0.86)
-    b1 = ax.bar(x - 0.5 * w, u2_v, w, label="Uncert-LIO (U2: Unbounded PCA)", color=C_U2, alpha=0.85)
-    b2 = ax.bar(x + 0.5 * w, r1_v, w, label="Eq-LIO (R1: Unbounded Fisher Eq)", color=C_R1, alpha=0.85)
-    b3 = ax.bar(x + 1.5 * w, x2_v, w, label="Eq-LIO+ (X2: Bounded PCA + Eq + Gate)", color=C_X2, alpha=0.95)
+    b0 = ax.bar(x - 1.5 * w, v0_v, w, label="FAST-LIO2 (Ref=1.00)", color=C_V0, alpha=0.86)
+    b1 = ax.bar(x - 0.5 * w, u2_v, w, label="Uncert-LIO (Ablation 1)", color=C_U2, alpha=0.85)
+    b2 = ax.bar(x + 0.5 * w, r1_v, w, label="Eq-LIO (Ablation 2)", color=C_R1, alpha=0.85)
+    b3 = ax.bar(x + 1.5 * w, x2_v, w, label="Eq-LIO+ (Full)", color=C_X2, alpha=0.95)
     ax.axhline(1.0, color="#374151", lw=1.1, ls="--")
     ax.set_ylim(0.75, 1.52)
     ax.set_xticks(x); ax.set_xticklabels(metrics_lbl)
-    ax.set_ylabel("Geometric Mean Ratio vs. Vanilla FAST-LIO2 (Lower = Better)")
-    ax.set_title("(a) Eliminating Open-Road Regressions & Beating Vanilla")
+    ax.set_ylabel("Geometric Mean Ratio vs. FAST-LIO2 (Lower = Better)")
+    ax.set_title("(a) Eliminating Open-Road Regressions & Beating FAST-LIO2")
     ax.legend(loc="upper right", framealpha=0.93, fontsize=7.5)
 
     for bars, col, deltas in [
@@ -452,7 +452,7 @@ def make_fig3():
             ax.text(bar.get_x() + bar.get_width() / 2, y_pos, f"{h:.3f}\n({d})",
                     ha="center", va="bottom", fontsize=7.3, fontweight="bold", color=col)
 
-    # (b) NTU VIRAL Aerial Stress Test (2/2 Wins vs Vanilla, 0 False Triggers)
+    # (b) NTU VIRAL Aerial Stress Test (2/2 Wins vs FAST-LIO2, 0 False Triggers)
     ax = axes[1]
     aseqs = ["spms_03\n(Outdoor UAV, 381 s)", "sbs_02\n(Indoor/Outdoor UAV, 320 s)"]
     aV0 = [0.0861, 0.0344]
@@ -461,14 +461,14 @@ def make_fig3():
     aX2 = [0.0851, 0.0333]
 
     xa = np.arange(len(aseqs)); wa = 0.19
-    bv = ax.bar(xa - 1.5 * wa, aV0, wa, label="FAST-LIO2 (Vanilla)", color=C_V0, alpha=0.86)
-    ax.bar(xa - 0.5 * wa, aU2, wa, label="Uncert-LIO (U2)", color=C_U2, alpha=0.85)
-    ax.bar(xa + 0.5 * wa, aR1, wa, label="Eq-LIO (R1)", color=C_R1, alpha=0.85)
-    bx = ax.bar(xa + 1.5 * wa, aX2, wa, label="Eq-LIO+ (X2: 0 False Triggers)", color=C_X2, alpha=0.95)
+    bv = ax.bar(xa - 1.5 * wa, aV0, wa, label="FAST-LIO2", color=C_V0, alpha=0.86)
+    ax.bar(xa - 0.5 * wa, aU2, wa, label="Uncert-LIO (Abl. 1)", color=C_U2, alpha=0.85)
+    ax.bar(xa + 0.5 * wa, aR1, wa, label="Eq-LIO (Abl. 2)", color=C_R1, alpha=0.85)
+    bx = ax.bar(xa + 1.5 * wa, aX2, wa, label="Eq-LIO+ (Full, 0 False)", color=C_X2, alpha=0.95)
     ax.set_ylim(0, 0.118)
     ax.set_xticks(xa); ax.set_xticklabels(aseqs)
     ax.set_ylabel("SE(3)-Aligned ATE RMSE [m]")
-    ax.set_title("(b) NTU VIRAL Aerial UAV Safety (2/2 Wins vs Vanilla)")
+    ax.set_title("(b) NTU VIRAL Aerial UAV Safety (2/2 Wins vs FAST-LIO2)")
     ax.legend(loc="upper right", framealpha=0.93, fontsize=7.8)
     for bar, d in zip(bx, ["-1.2%", "-3.2%"]):
         h = bar.get_height()
@@ -537,7 +537,7 @@ def make_fig2():
 
     fig, axes = plt.subplots(1, 3, figsize=(17.0, 4.7))
     fig.suptitle(
-        "Real-World KITTI & NCLT Generalization: Official Vanilla FAST-LIO2 vs. Eq-LIO+ (X2)",
+        "Real-World KITTI & NCLT Generalization: Official FAST-LIO2 vs. Eq-LIO+ (X2)",
         fontsize=12.2, fontweight="bold", y=1.03,
     )
 
@@ -545,32 +545,32 @@ def make_fig2():
     ax = axes[0]
     gt27 = U_DIR / "k0027.ref.tum"
     for lbl, p, col, ls, lw in [
-        ("FAST-LIO2 Vanilla (0.737 m)", U_DIR / "run/k0027/vanilla/V0.tum", C_V0, ":", 1.8),
-        ("Eq-LIO / R1 (0.649 m)", U_DIR / "run/k0027/r1final/R1.tum", C_R1, "--", 1.5),
-        ("Eq-LIO+ / X2 (0.664 m, -10.0%)", U_DIR / "run/k0027/x6eval/X4.tum", C_X2, "-", 2.1),
+        ("FAST-LIO2 (0.737 m)", U_DIR / "run/k0027/vanilla/V0.tum", C_V0, ":", 1.8),
+        ("Eq-LIO (Abl. 2) (0.649 m)", U_DIR / "run/k0027/r1final/R1.tum", C_R1, "--", 1.5),
+        ("Eq-LIO+ (Full) (0.664 m, -10.0%)", U_DIR / "run/k0027/x6eval/X4.tum", C_X2, "-", 2.1),
     ]:
         if p.exists():
             t, e = kitti_err_vs_time(p, gt27)
             ax.plot(t, e, color=col, ls=ls, lw=lw, label=lbl)
     ax.set_xlabel("Time [s]"); ax.set_ylabel("SE(3)-Aligned 3D Error [m]")
-    ax.set_title("(a) KITTI k0027 Hilly Urban Road (-10.0% vs Vanilla)")
+    ax.set_title("(a) KITTI k0027 Hilly Urban Road (-10.0% vs FAST-LIO2)")
     ax.legend(loc="upper left", framealpha=0.92, fontsize=7.8)
 
     # (b) k0011 holdout semi-degenerate road
     ax = axes[1]
     gt11 = U_DIR / "k0011.ref.tum"
     for lbl, p, col, ls, lw in [
-        ("FAST-LIO2 Vanilla (0.262 m)", U_DIR / "run/k0011/vanilla/V0.tum", C_V0, ":", 1.8),
-        ("Uncert-LIO / U2 (1.592 m)", U_DIR / "run/k0011/diagnose/U2.tum", C_U2, "-.", 1.6),
-        ("Eq-LIO / R1 (0.615 m)", U_DIR / "run/k0011/xdev1/R1.tum", C_R1, "--", 1.6),
-        ("Eq-LIO+ / X2 (0.237 m, -9.5%)", U_DIR / "run/k0011/x6eval/X4.tum", C_X2, "-", 2.2),
+        ("FAST-LIO2 (0.262 m)", U_DIR / "run/k0011/vanilla/V0.tum", C_V0, ":", 1.8),
+        ("Uncert-LIO (Abl. 1) (1.592 m)", U_DIR / "run/k0011/diagnose/U2.tum", C_U2, "-.", 1.6),
+        ("Eq-LIO (Abl. 2) (0.615 m)", U_DIR / "run/k0011/xdev1/R1.tum", C_R1, "--", 1.6),
+        ("Eq-LIO+ (Full) (0.237 m, -9.5%)", U_DIR / "run/k0011/x6eval/X4.tum", C_X2, "-", 2.2),
     ]:
         if p.exists():
             t, e = kitti_err_vs_time(p, gt11)
             ax.plot(t, np.maximum(e, 1e-2), color=col, ls=ls, lw=lw, label=lbl)
     ax.set_yscale("log"); ax.set_ylim(0.02, 12.0)
     ax.set_xlabel("Time [s]"); ax.set_ylabel("SE(3)-Aligned 3D Error [m] (log)")
-    ax.set_title("(b) KITTI k0011 Holdout (-9.5% vs Vanilla, -61.4% vs R1)")
+    ax.set_title("(b) KITTI k0011 Holdout (-9.5% vs FAST-LIO2, -61.4% vs Abl. 2)")
     ax.legend(loc="upper left", framealpha=0.92, fontsize=7.6)
 
     # (c) Multi-sequence KITTI + NCLT ATE comparison
@@ -582,10 +582,10 @@ def make_fig2():
     vX2 = [0.2373, 0.6153, 0.6636, 2.1205, n9_x, n10_x]
 
     x = np.arange(len(seqs)); w = 0.20
-    ax.bar(x - 1.5 * w, vV0, w, label="FAST-LIO2 (Vanilla)", color=C_V0, alpha=0.88)
-    ax.bar(x - 0.5 * w, vU2, w, label="Uncert-LIO (U2)", color=C_U2, alpha=0.85)
-    ax.bar(x + 0.5 * w, vR1, w, label="Eq-LIO (R1)", color=C_R1, alpha=0.85)
-    bx = ax.bar(x + 1.5 * w, vX2, w, label="Eq-LIO+ (X2, Final)", color=C_X2, alpha=0.95)
+    ax.bar(x - 1.5 * w, vV0, w, label="FAST-LIO2", color=C_V0, alpha=0.88)
+    ax.bar(x - 0.5 * w, vU2, w, label="Uncert-LIO (Abl. 1)", color=C_U2, alpha=0.85)
+    ax.bar(x + 0.5 * w, vR1, w, label="Eq-LIO (Abl. 2)", color=C_R1, alpha=0.85)
+    bx = ax.bar(x + 1.5 * w, vX2, w, label="Eq-LIO+ (Full)", color=C_X2, alpha=0.95)
     ax.set_yscale("log"); ax.set_ylim(0.12, 22.0)
     ax.set_xticks(x); ax.set_xticklabels(seqs)
     ax.set_ylabel("SE(3)-Aligned ATE RMSE [m] (log)")
