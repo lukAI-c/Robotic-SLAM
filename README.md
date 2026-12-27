@@ -4,7 +4,7 @@
 
 <p><strong>面向广义退化与常规场景的一体化激光惯导里程计、3D 稠密建图与先验地图重定位闭环</strong></p>
 
-<p><em>Southeast University 《智能机器人》 研究生课程作业 HW3 · 基于 FAST-LIO2 与 Scan Context + NDT/ICP</em></p>
+<p><em>Southeast University 《智能机器人》 研究生课程作业 HW3 
 
 <br/>
 
